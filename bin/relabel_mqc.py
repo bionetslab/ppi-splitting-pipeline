@@ -29,6 +29,7 @@ SHARED_SECTIONS = [
     "classifier_metrics_test_realistic",
     "ddi_examples_stats",
     "ddi_examples_ilp",
+    "ddi_expand_stats",
     "neg_ilp_diagnostics",
     "neg_ilp_residuals",
 ]
