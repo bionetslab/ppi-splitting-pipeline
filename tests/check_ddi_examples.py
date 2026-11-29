@@ -70,6 +70,16 @@ class SelectionTests(unittest.TestCase):
             with open("val_candidate_examples.csv") as fh:
                 self.assertEqual([(r["protein1"], r["protein2"]) for r in csv.DictReader(fh)], [("c1", "c1")])
 
+            Path("family_labels.csv").write_text("protein1,protein2,label,score\nA,B,1,7\n")
+            expand = (
+                "--labelled family_labels.csv --examples train_examples.csv --candidate-examples train_candidate_examples.csv "
+                "--universe train_universe.txt --reserve train_reserve.txt --instances instances.tsv "
+                "--fasta train.fa --output labelled_instances.csv --split-name train --id fixed"
+            )
+            subprocess.run([sys.executable, BIN / "expand_negatives.py", *expand.split()], check=True)
+            with open("labelled_instances.csv") as fh:
+                self.assertEqual(list(csv.DictReader(fh)), list(csv.DictReader((header + rows[0]).splitlines())))
+
 
 if __name__ == "__main__":
     unittest.main()

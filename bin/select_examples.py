@@ -2,7 +2,7 @@
 """Select up to N domain-instance examples per family pair across train, validation and test.
 Use the split FASTAs and instances.tsv to assign each parent protein to one split,
 except for the random baseline. Keep supplied positive examples under --fixed-examples.
-Write the retained family pairs, positive and candidate examples, parent universes and MultiQC tables.
+Write the retained family pairs, positive and candidate examples, parent universes, reserves and MultiQC tables.
 """
 
 import argparse
@@ -411,6 +411,30 @@ def write_ids(ids, path):
             fh.write(f"{i}\n")
 
 
+def partition_reserve(unclaimed, weights, seed, allow_shared):
+    """Hand each never-in-play parent protein to one split, weighted by the DDIs each split kept.
+
+    Under --allow-shared-parents every split gets the whole pool.
+    """
+    if allow_shared:
+        return {s: set(unclaimed) for s in SPLITS}
+    out = {s: set() for s in SPLITS}
+    active = [s for s in SPLITS if weights.get(s, 0) > 0]
+    if not active:
+        return out
+    total = float(sum(weights[s] for s in active))
+    rng = random.Random(f"{seed}:reserve")
+    for p in sorted(unclaimed):
+        x = rng.random() * total
+        acc = 0.0
+        for s in active:
+            acc += weights[s]
+            if x < acc:
+                out[s].add(p)
+                break
+    return out
+
+
 def write_mqc(stats, ilp, id_):
     with open("select_examples_stats_mqc.tsv", "w") as fh:
         fh.write(
@@ -667,7 +691,15 @@ def main():
     # Parents no candidate ever reached. A contested parent the ILP left unused is in neither,
     # since handing it to a split now would reintroduce the leak.
     unclaimed = all_parents - set(splits_of)
-    print(f"{len(unclaimed):,} parent proteins never in play", file=sys.stderr)
+    reserve = partition_reserve(unclaimed, {s: stats[s]["kept"] for s in SPLITS}, args.seed, args.allow_shared_parents)
+    for split in SPLITS:
+        write_ids(reserve[split], f"{split}_reserve.txt")
+    print(
+        f"{len(unclaimed):,} parent proteins never in play, split "
+        + ", ".join(f"{len(reserve[s]):,} {s}" for s in SPLITS)
+        + " (free for the negative sampler to extend a split's universe with)",
+        file=sys.stderr,
+    )
 
     write_mqc(stats, ilp, args.id)
 
