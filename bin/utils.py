@@ -208,6 +208,23 @@ def read_labelled_csv(path):
     return pairs, np.array(labels)
 
 
+def read_family_pairs(path):
+    """Return the sorted (family1, family2) pair per row, or None if the CSV has no family columns.
+
+    Rows are in file order, so they line up with read_labelled_csv().
+    """
+    with open(path) as fh:
+        reader = csv.DictReader(fh)
+        cols = reader.fieldnames
+        if "family1" not in cols or "family2" not in cols:
+            return None
+        pairs = []
+        for row in reader:
+            f1, f2 = row["family1"].strip(), row["family2"].strip()
+            pairs.append(sorted_pair(f1, f2))
+    return pairs
+
+
 # ---------------------------------------------------------------------------
 # Embeddings
 # ---------------------------------------------------------------------------
@@ -257,7 +274,7 @@ def write_neg_mqc(split_name, n_positives, n_negatives, gs_out, bar_out, id_):
             "#         description: 'Dataset ID, plus _<negative set> when the dataset has several'\n"
             "#     - n_positives:\n"
             "#         title: 'Positives'\n"
-            "#         description: 'Positive PPIs in the split'\n"
+            "#         description: 'Positive pairs in the split'\n"
             "#         format: '{:,.0f}'\n"
             "#         scale: 'Blues'\n"
             "#     - n_negatives:\n"
@@ -277,7 +294,7 @@ def write_neg_mqc(split_name, n_positives, n_negatives, gs_out, bar_out, id_):
             "# plot_type: 'bargraph'\n"
             "# pconfig:\n"
             "#     id: 'pos_neg_bar_plot'\n"
-            "#     title: 'Positive vs Negative PPIs per Split'\n"
+            "#     title: 'Positive vs Negative Pairs per Split'\n"
             "#     ylab: '# Pairs'\n"
             "Sample\tPositives\tNegatives\n"
             f"{sample}\t{n_positives}\t{n_negatives}\n"
