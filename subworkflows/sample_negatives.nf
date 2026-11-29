@@ -1,5 +1,6 @@
 include { SAMPLE_NEGATIVES_DEGREE; SAMPLE_NEGATIVES_ILP; EXPAND_NEGATIVES } from '../processes/negative_sampling'
 include { negsetSuffix } from '../functions/negsets'
+include { gurobiLicenseFile } from '../functions/gurobi_license'
 
 // Re-emit the one test_realistic item under every negative set of the row. Every
 // set samples it uniformly with the same seed, so it is sampled once, unsuffixed.
@@ -67,9 +68,7 @@ workflow SAMPLE_NEGATIVES {
         default: true
     }
 
-    neg_gurobi_license_ch = params.gurobi_license
-        ? channel.value(file(params.gurobi_license, checkIfExists: true))
-        : channel.value([])
+    neg_gurobi_license_ch = channel.value(gurobiLicenseFile(params.gurobi_license))
 
     // species/go_annotations/candidate_network are one-per-dataset;
     // combine(by: 0) broadcasts each dataset's single file to every one
