@@ -58,6 +58,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--positives", required=True, help="Positive PPI CSV for this split")
     ap.add_argument("--output", required=True, help="Output labelled CSV for this split")
     ap.add_argument(
+        "--all-positives", required=True, nargs="+", help="Positive CSVs; none of their pairs is sampled as a negative"
+    )
+    ap.add_argument(
         "--split-name",
         default=None,
         help="Label for this split in diagnostics output " "(default: derived from --output filename)",
@@ -184,7 +187,7 @@ def load_go_bp(path, protein_to_idx) -> list:
     return result
 
 
-def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingConfig):
+def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingConfig, extra=(), required=0):
     """Read a pre-supplied candidate network CSV (protein1,protein2).
 
     Returns candidates restricted to the protein universe, excluding positives. Oversized files are subsampled
@@ -219,7 +222,7 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
     pos_pairs_arr = (
         np.array(sorted(pos_pairs_set), dtype=np.int64) if pos_pairs_set else np.zeros((0, 2), dtype=np.int64)
     )
-    return _subsample_candidate_pairs(
+    candidates = _subsample_candidate_pairs(
         n_proteins,
         pos_pairs_arr,
         cfg.max_candidates,
@@ -227,6 +230,7 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
         seed=cfg.seed,
         given_pairs=network_pairs,
     )
+    return exclude_positives(candidates, pos_pairs_arr, extra, n_proteins, required, cfg.seed, network_pairs)
 
 
 # ============================================================
@@ -277,6 +281,40 @@ def build_candidate_set(
         mask = ~np.isin(keys_all, pos_keys, assume_unique=True)
         i_idx, j_idx = i_idx[mask], j_idx[mask]
     return np.stack([i_idx, j_idx], axis=1).astype(np.int64)
+
+
+def exclude_positives(candidates, positives, extra, n_proteins, required, seed, network=None):
+    if not len(extra):
+        return candidates
+
+    def pair_keys(pairs):
+        i, j = pairs.T
+        return j * (j + 1) // 2 + i
+
+    extra_keys = pair_keys(extra)
+    keys = pair_keys(candidates)
+    collisions = np.isin(keys, extra_keys)
+    if not collisions.any():
+        return candidates
+    kept = candidates[~collisions]
+    shortfall = required - len(kept)
+    if shortfall <= 0:
+        return kept
+
+    blocked = np.unique(np.concatenate([extra_keys, pair_keys(positives), keys]))
+    rng = np.random.default_rng(seed)
+    if network is None:
+        # Rank the upper triangle by column and skip blocked ranks without allocating every pair.
+        available = n_proteins * (n_proteins + 1) // 2 - len(blocked)
+        ranks = rng.choice(available, min(shortfall, available), replace=False)
+        fill = ranks + np.searchsorted(blocked - np.arange(len(blocked)), ranks, side="right")
+    else:
+        available = np.setdiff1d(pair_keys(network), blocked)
+        fill = rng.choice(available, min(shortfall, len(available)), replace=False)
+    ends = np.cumsum(np.arange(1, n_proteins + 1, dtype=np.int64))
+    j = np.searchsorted(ends, fill, side="right")
+    refill = np.column_stack((fill - j * (j + 1) // 2, j))
+    return np.concatenate([kept, refill])
 
 
 def _missing_self_pairs(n_proteins, pos_pairs) -> np.ndarray:
@@ -1240,6 +1278,7 @@ def sample_negatives_ilp(
     go_annotations_path=None,
     candidate_network_path=None,
     gurobi_license_path=None,
+    all_pos_ppis=(),
     protein_to_idx=None,
     idx_to_protein=None,
     verbose_rows_out=None,
@@ -1263,8 +1302,15 @@ def sample_negatives_ilp(
         go_bp = load_go_bp(go_annotations_path, protein_to_idx)
         go_membership, go_sizes = _build_go_membership(go_bp)
 
+    # Positives of other splits, or ones dropped before sampling, must not become negatives.
+    extra = pos_pairs_from_rows(
+        [r for r in all_pos_ppis if r["protein1"] in protein_to_idx and r["protein2"] in protein_to_idx], protein_to_idx
+    )
+    n_pos = len(pos_pairs)
+    n_neg = int(round(neg_ratio * n_pos))
+    required = min(n_neg, cfg.max_candidates)
     if candidate_network_path is not None:
-        candidates = load_candidate_network(candidate_network_path, protein_to_idx, pos_pairs_set, cfg)
+        candidates = load_candidate_network(candidate_network_path, protein_to_idx, pos_pairs_set, cfg, extra, required)
     else:
         candidates = build_candidate_set(
             len(protein_to_idx),
@@ -1276,10 +1322,9 @@ def sample_negatives_ilp(
             go_membership=go_membership,
             go_sizes=go_sizes,
         )
+        candidates = exclude_positives(candidates, pos_pairs, extra, len(protein_to_idx), required, cfg.seed)
     # A split can be empty (a 0 split fraction): write an empty labelled CSV before the
     # diagnostics and build_context below, which fail on zero-size arrays.
-    n_pos = int(len(pos_pairs))
-    n_neg = int(round(neg_ratio * n_pos))
     if n_pos > 0 and len(candidates) == 0:
         raise RuntimeError(
             f"{name}: need {n_neg} negatives but no candidate pairs are available. "
@@ -1453,6 +1498,7 @@ if __name__ == "__main__":
         go_annotations_path=args.go_annotations,
         candidate_network_path=args.candidate_network,
         gurobi_license_path=args.gurobi_license,
+        all_pos_ppis=[r for f in args.all_positives for r in read_ppis(f)],
         protein_to_idx=protein_to_idx,
         idx_to_protein=idx_to_protein,
         verbose_rows_out=residual_rows,

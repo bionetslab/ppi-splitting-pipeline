@@ -393,6 +393,10 @@ workflow PPI_SPLITTING {
             sorted_mqc      = channel.empty()  // no splitting ran, so no partitioning/redundancy charts
             nr_mqc          = channel.empty()
             blast_ch        = checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
+            // Known positives for the negative samplers: the raw ppis if given, else the three given splits.
+            all_positives_ch = pos.positives.map { meta, label, csv, fasta -> tuple(meta, csv) }.groupTuple(size: 3)
+                .join(expandSeeds(ppis_ch, ['split']))
+                .map { meta, csvs, ppis -> tuple(meta, ppis ?: csvs) }
         } else {
             if (params.split_only) {
                 // --split_only: partition/node_mapping are precomputed and required
@@ -423,6 +427,7 @@ workflow PPI_SPLITTING {
             pos_test_fasta  = split.test_fasta
             sorted_mqc      = split.sorted_mqc
             nr_mqc          = split.nr_mqc
+            all_positives_ch = expandSeeds(ppis_ch, ['split'])
             blast_ch        = params.split_only ? channel.empty() : clustered.blast_out
         }
 
@@ -448,7 +453,8 @@ workflow PPI_SPLITTING {
             expandSeeds(candidate_network_ch, to_sampling),
             // DDI mode only (empty in PPI mode)
             expandSeeds(ddi_files_ch, ['sampling']), expandSeeds(data.instances, to_sampling),
-            expandSeeds(negsets_ch, to_sampling)
+            expandSeeds(negsets_ch, to_sampling),
+            expandSeeds(all_positives_ch, ['sampling'])
         )
 
         // --split_only stops here: SOLVE_ILP (via SPLIT_POSITIVES) + CDHIT2D +
