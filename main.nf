@@ -201,7 +201,7 @@ def buildDatasetsChannel() {
             candidate_network: row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
             partition        : row.partition         ? file(row.partition,         checkIfExists: true) : [],
             node_mapping     : row.node_mapping      ? file(row.node_mapping,      checkIfExists: true) : [],
-            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced
+            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced (*_instances.csv in DDI mode)
             train_ppis         : row.train_ppis         ? file(row.train_ppis,         checkIfExists: true) : [],
             val_ppis           : row.val_ppis           ? file(row.val_ppis,           checkIfExists: true) : [],
             test_balanced_ppis : row.test_balanced_ppis ? file(row.test_balanced_ppis, checkIfExists: true) : [],
@@ -250,7 +250,10 @@ workflow PPI_SPLITTING {
         // SAMPLE_NEGATIVES/TRAIN_BASELINE entirely, so the splits, BLAST hits, GO/species tables, and embeddings
         // must all be supplied precomputed.
         if (params.bias_only) {
-            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "go_annotations", "species", "blast_results"]
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "species", "blast_results"]
+            if (!params.ddi_mode) {
+                required << "go_annotations"
+            }
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--bias_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
@@ -341,6 +344,7 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
+            // [] under --ddi_mode, which has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
             checked_ch.map { meta, f -> tuple(meta, f.species) }
         )

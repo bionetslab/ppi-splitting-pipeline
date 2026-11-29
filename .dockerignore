@@ -6,3 +6,4 @@ results/
 data/
 .nextflow*
 .pixi/
+.pfam_cache/
