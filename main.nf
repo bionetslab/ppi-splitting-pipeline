@@ -40,6 +40,7 @@ params {
     ddi_mode: Boolean
     ddi_examples_target: Integer
     ddi_examples_pool_factor: Integer
+    ddi_select_max_sec: Integer
 }
 
 include { samplesheetToList } from 'plugin/nf-schema'
@@ -48,6 +49,7 @@ include { DATA_PREP }        from './subworkflows/data_prep'
 include { DATA_PREP_DDI }    from './subworkflows/data_prep_ddi'
 include { CLUSTERING }       from './subworkflows/clustering'
 include { SPLIT_POSITIVES }  from './subworkflows/split_positives'
+include { SELECT_DDI_EXAMPLES } from './subworkflows/split_positives'
 include { EXTRACT_POSITIVES } from './processes/splitting'
 include { SAMPLE_NEGATIVES } from './subworkflows/sample_negatives'
 include { TRAIN_BASELINE }   from './subworkflows/train_baseline'
@@ -261,7 +263,7 @@ workflow PPI_SPLITTING {
         // precomputed_split skips CLUSTERING/SPLIT_POSITIVES: the positives come from the given labelled splits
         // (their negatives are discarded and re-sampled), BLAST hits and sequences/GO/species must be supplied.
         if (params.precomputed_split) {
-            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "sequences", "go_annotations", "species", "blast_results"]
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis"] + prep + ["blast_results"]
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--precomputed_split requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
@@ -299,7 +301,8 @@ workflow PPI_SPLITTING {
 
     ppis_ch = checked_ch.map { meta, f -> tuple(meta, f.ppis) }
 
-    // Gate the candidate network on ilp_candidates once, here.
+    // Gate the candidate network on ilp_candidates once, here, so SELECT_EXAMPLES and
+    // SAMPLE_NEGATIVES_ILP cannot disagree about whether it is in play.
     prepared_ch = checked_ch.map { meta, f ->
         def negsets = parseNegsets(meta, f.candidate_network)
         if (params.bias_only && negsets.size() != 1) {
@@ -363,8 +366,8 @@ workflow PPI_SPLITTING {
             labelled = checked_ch.flatMap { meta, f ->
                 [tuple(meta, "train", f.train_ppis), tuple(meta, "val", f.val_ppis), tuple(meta, "test", f.test_balanced_ppis)]
             }
-            pos = EXTRACT_POSITIVES(expandSeeds(labelled.combine(data.sequences, by: 0), ['split']))
-            pos_by = pos.branch { meta, label, csv, fasta ->
+            pos = EXTRACT_POSITIVES(expandSeeds(labelled.combine(data.sequences, by: 0).combine(data.instances, by: 0), ['split']))
+            pos_by = pos.positives.branch { meta, label, csv, fasta ->
                 train: label == "train"
                 val:   label == "val"
                 test:  true
@@ -378,6 +381,18 @@ workflow PPI_SPLITTING {
             sorted_mqc      = channel.empty()  // no splitting ran, so no partitioning/redundancy charts
             nr_mqc          = channel.empty()
             blast_ch        = checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
+            if (params.ddi_mode) {
+                // The given instance pairs become each DDI's only candidates, so its positive examples are kept.
+                sel = SELECT_DDI_EXAMPLES(
+                    pos_train_ppis, pos_val_ppis, pos_test_ppis, pos_train_fasta, pos_val_fasta, pos_test_fasta,
+                    expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split']),
+                    pos.fixed.groupTuple(size: 3)
+                )
+                pos_train_ppis = sel.train_ppis
+                pos_val_ppis   = sel.val_ppis
+                pos_test_ppis  = sel.test_ppis
+                sorted_mqc     = sel.mqc
+            }
         } else {
             if (params.split_only) {
                 // --split_only: partition/node_mapping are precomputed and required
@@ -388,7 +403,8 @@ workflow PPI_SPLITTING {
             } else {
                 clustered = CLUSTERING(
                     data.sequences, data.lengths,
-                    checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
+                    checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
+                    data.instances
                 )
                 partition_ch    = clustered.partition
                 node_mapping_ch = clustered.node_mapping
@@ -396,7 +412,8 @@ workflow PPI_SPLITTING {
 
             split = SPLIT_POSITIVES(
                 expandSeeds(ppis_ch, ['split']), expandSeeds(data.sequences, ['split']),
-                partition_ch, node_mapping_ch
+                partition_ch, node_mapping_ch,
+                expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split'])
             )
             pos_train_ppis  = split.train_ppis
             pos_val_ppis    = split.val_ppis
