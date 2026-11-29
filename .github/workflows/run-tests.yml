@@ -36,6 +36,9 @@ jobs:
           pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline /tmp/environment.yml
           diff environment.yml /tmp/environment.yml || { echo "Run: pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline environment.yml"; exit 1; }
 
+      - name: Check negative candidate pool collisions
+        run: PYTHONPATH=bin pixi run -e test python tests/check_negative_pool.py
+
       - name: Run test profile
         run: pixi run -e test nextflow run main.nf -profile test -ansi-log false
 
