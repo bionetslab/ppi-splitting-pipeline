@@ -201,5 +201,6 @@
       }
     },
     "required": ["id"]
-  }
+  },
+  "uniqueEntries": ["id", "split_seed"]
 }
