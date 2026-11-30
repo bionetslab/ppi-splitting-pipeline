@@ -18,5 +18,8 @@ workflow ROBUSTNESS {
 
     summary = ROBUSTNESS_SUMMARY(runs)
 
-    MULTIQC(summary.mqc.map { id, f -> f }.collect())
+    multiqc = MULTIQC(summary.mqc.map { id, f -> f }.collect())
+
+    emit:
+    multiqc_report = multiqc.report
 }
