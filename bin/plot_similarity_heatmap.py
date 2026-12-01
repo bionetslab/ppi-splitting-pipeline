@@ -161,7 +161,8 @@ def make_html(mat, split_labels, output, id_):
     for axis in ("xaxis", "yaxis", "xaxis2", "yaxis2", "xaxis3", "yaxis3"):
         fig.update_layout(**{axis: dict(showticklabels=False, ticks="")})
 
-    div = fig.to_html(full_html=False, include_plotlyjs="cdn", config={"responsive": True})
+    # MultiQC already loads Plotly; a second copy replaces it page-wide and recolours its bar plots.
+    div = fig.to_html(full_html=False, include_plotlyjs=False, config={"responsive": True})
 
     with open(output, "w") as fh:
         fh.write(

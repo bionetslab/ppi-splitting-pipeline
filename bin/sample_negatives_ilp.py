@@ -22,7 +22,7 @@ import scipy.sparse as sp
 import cvxpy as cp
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import mqc_sample, read_ppis  # noqa: E402
+from utils import mqc_sample, read_ppis, write_neg_mqc  # noqa: E402
 
 # Hard per-protein cap on negative degree (see build_problem): mx_p <= neg_ratio * (1 + MAX_DEGREE_SLACK) * d_plus_p
 # so that individual proteins don't absorb all the --lambda-degree penalty
@@ -1195,33 +1195,6 @@ def write_diagnostics(rows, out_path, id_) -> None:
             writer.writerow(out)
 
 
-def write_neg_generalstats(diag, out_path, id_) -> None:
-    """Writes to the same shared 'neg_generalstats' id as sample_negatives.py, so ILP-sampled datasets appear in the
-    combined General Statistics table too."""
-    sample = mqc_sample(id_, diag.get("split", ""))
-    with open(out_path, "w") as fh:
-        fh.write(
-            "# id: 'neg_generalstats'\n"
-            "# plot_type: 'generalstats'\n"
-            "# pconfig:\n"
-            "#     - ID:\n"
-            "#         title: 'ID'\n"
-            "#         description: 'Dataset ID'\n"
-            "#     - n_positives:\n"
-            "#         title: 'Positives'\n"
-            "#         description: 'Positive PPIs in the split'\n"
-            "#         format: '{:,.0f}'\n"
-            "#         scale: 'Blues'\n"
-            "#     - n_negatives:\n"
-            "#         title: 'Negatives'\n"
-            "#         description: 'Sampled negatives for the split'\n"
-            "#         format: '{:,.0f}'\n"
-            "#         scale: 'Oranges'\n"
-            "Sample\tID\tn_positives\tn_negatives\n"
-            f"{sample}\t{id_}\t{diag.get('n_pos', '')}\t{diag.get('n_neg', '')}\n"
-        )
-
-
 RESIDUAL_COLUMNS = ["split", "protein_id", "taxon", "d_plus", "d_minus", "residual"]
 
 
@@ -1480,6 +1453,9 @@ if __name__ == "__main__":
         verbose_rows_out=residual_rows,
     )
     write_diagnostics([diag], args.diagnostics_out, args.id)
-    write_neg_generalstats(diag, f"{split_name}_gs_mqc.tsv", args.id)
+    write_neg_mqc(
+        split_name, diag.get("n_pos", ""), diag.get("n_neg", ""),
+        gs_out=f"{split_name}_gs_mqc.tsv", bar_out=f"{split_name}_bar_mqc.tsv", id_=args.id,
+    )
     if cfg.verbose and residual_rows:
         write_residuals(residual_rows, args.residuals_out, args.id)
