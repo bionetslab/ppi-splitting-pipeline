@@ -1,5 +1,5 @@
 include { SIMILARITY_HEATMAP; MULTIQC } from '../processes/qc'
-include { mqcRowLabel } from '../helpers/mqc_labels'
+include { mqcRowLabel } from '../functions/mqc_labels'
 
 // Some mqc-emitting processes glob-match more than one file per task, which
 // Nextflow packs into a List. Flatten to one (id, file) pair per file.

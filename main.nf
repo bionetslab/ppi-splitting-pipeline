@@ -51,7 +51,7 @@ include { ROBUSTNESS }       from './subworkflows/robustness'
 include { expandSeeds }      from './functions/seeds'
 include { negsetNames }      from './functions/negsets'
 
-include { mqcLabel }        from './helpers/mqc_labels'
+include { mqcLabel }        from './functions/mqc_labels'
 
 def isGiven(v) {
     !(v == null || v == [])

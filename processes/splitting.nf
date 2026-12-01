@@ -1,4 +1,4 @@
-include { mqcRowLabel } from '../helpers/mqc_labels'
+include { mqcRowLabel } from '../functions/mqc_labels'
 
 // --id takes the row's MultiQC display label; publishDir paths still use meta.id.
 process SORT_PPIS {

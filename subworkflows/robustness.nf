@@ -1,6 +1,6 @@
 include { ROBUSTNESS_SUMMARY; MULTIQC } from '../processes/qc'
 include { negsetSuffix } from '../functions/negsets'
-include { mqcLabel } from '../helpers/mqc_labels'
+include { mqcLabel } from '../functions/mqc_labels'
 
 // --robustness_test replaces BIAS_DIAGNOSTICS/QC: every dataset's classifier
 // metrics from all (split, sampling, training) seed combinations are

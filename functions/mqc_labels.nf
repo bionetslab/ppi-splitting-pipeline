@@ -1,5 +1,5 @@
 // Shared MultiQC display-label helpers (functions only, safe for every layer).
-include { negsetNames; negsetSuffix } from '../functions/negsets'
+include { negsetNames; negsetSuffix } from './negsets'
 
 // The MultiQC display label for one (dataset row, negative set): meta.mqc_labels[negset]
 // if set, else "<id><negsetSuffix>". Report only; published paths key off meta.id.

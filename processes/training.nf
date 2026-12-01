@@ -1,5 +1,5 @@
 include { negsetSuffix } from '../functions/negsets'
-include { mqcLabel } from '../helpers/mqc_labels'
+include { mqcLabel } from '../functions/mqc_labels'
 
 // Datasets requesting the same embedding_model share one embedding call over
 // the union of their train/val/test sequences, avoiding recomputation for

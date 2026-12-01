@@ -1,5 +1,5 @@
 include { BIAS_ANALYSIS; COLLECT_BIAS } from '../processes/qc'
-include { mqcLabel } from '../helpers/mqc_labels'
+include { mqcLabel } from '../functions/mqc_labels'
 
 // Runs BIAS_ANALYSIS for every attribute applicable to each dataset and
 // negative set, and collects the results into one scatter per pair. Shared by

@@ -1,4 +1,4 @@
-include { mqcLabel } from '../helpers/mqc_labels'
+include { mqcLabel } from '../functions/mqc_labels'
 
 // nsuffix goes on the output filename, never on --split-name: that is looked up
 // in utils.SPLIT_ORDER, and an unknown key would misorder the report.
