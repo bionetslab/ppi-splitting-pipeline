@@ -1,7 +1,7 @@
 include { mqcLabel } from '../functions/mqc_labels'
 
 // nsuffix goes on the output filename, never on --split-name: that is looked up
-// in utils.SPLIT_ORDER, and an unknown key would misorder the report.
+// in utils.SPLIT_ORDER, and an unknown name fails the task.
 process SAMPLE_NEGATIVES_DEGREE {
     publishDir(path: { params.robustness_test ? "${params.outdir}/${meta.id}/robustness/split${meta.split_seed}/sampling${meta.sampling_seed}" : "${params.outdir}/${meta.id}" }, mode: 'copy', saveAs: { f -> f.endsWith('_mqc.tsv') ? null : f })
     tag "${meta.id}${nsuffix}_${label}: seeds ${meta.split_seed}/${meta.sampling_seed}"

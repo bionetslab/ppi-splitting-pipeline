@@ -118,9 +118,10 @@ def load_embeddings(path):
 # MultiQC sample naming
 # ---------------------------------------------------------------------------
 
-# MultiQC sorts rows alphabetically by Sample name, so a plain f"{id}_{split}"
-# would show test_balanced, test_realistic, train, val. This numeric prefix
-# forces train/val/test/test_balanced/test_realistic order per dataset.
+# MultiQC sorts rows alphabetically by Sample name. The <k> in mqc_sample() marks the split
+# for bin/relabel_mqc.py, which replaces it with the run-wide row number in the report;
+# mqc_category()'s prefix is the only thing ordering a per-dataset chart's bars.
+# Every split name passed to these must be listed here (unknown names raise ValueError).
 SPLIT_ORDER = ["train", "val", "test", "test_balanced", "test_realistic", "discarded"]
 
 

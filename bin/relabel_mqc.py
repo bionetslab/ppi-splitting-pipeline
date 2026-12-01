@@ -9,6 +9,7 @@ Copies every *_mqc file into --out, renumbering the Sample column of the TSVs
 (zero-padded NN, so MultiQC's alphabetical row sort follows the order):
   "<label>_<k>_<split>[_<tail>]" -> "<NN>_<label>_<split>[_<tail>]"   (utils.mqc_sample)
   "<label>"                      -> "<N>_<label>"                     (utils.mqc_dataset)
+  "<label> | <tail>"             -> "<N>_<label> | <tail>"            (robustness_summary.py)
 and writes a MultiQC config whose report_section_order pins the section order.
 """
 
@@ -56,6 +57,9 @@ def rename(sample, exact, prefixed):
     for old, new in prefixed:
         if sample.startswith(old + "_"):
             return new + sample[len(old) :]
+    label, sep, tail = sample.partition(" | ")
+    if sep and label in exact:
+        return exact[label] + sep + tail
     return sample  # utils.mqc_category() values and other rows carry no label
 
 

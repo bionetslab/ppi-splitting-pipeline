@@ -292,6 +292,13 @@ workflow PPI_SPLITTING {
             error("Dataset '${meta.id}': --bias_only takes one negative set per row, but negative_sampling_method names ${negsets.size()} (${negsets.join(', ')}).")
         }
         checkMqcLabels(meta, negsets)
+        // Labels travel comma-joined and single-quoted into MULTIQC's shell command.
+        negsets.each { ns ->
+            def lbl = mqcLabel(meta, ns)
+            if (lbl.contains(',') || lbl.contains("'")) {
+                error("Dataset '${meta.id}': MultiQC label '${lbl}' contains ',' or a single quote, which the report order can't carry -- rename the id (or its mqc_labels entry).")
+            }
+        }
         if (f.candidate_network && !("ilp_candidates" in negsets)) {
             log.warn "${meta.id}: candidate_network supplied but negative_sampling_method does not list 'ilp_candidates' -- ignoring the network"
         }
