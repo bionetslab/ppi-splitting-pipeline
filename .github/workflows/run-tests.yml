@@ -263,7 +263,7 @@ jobs:
 
       - name: Check parent-degree bias
         if: matrix.mode == 'bias_only'
-        run: grep -r --include='parent_degree_bias_mqc.tsv' '^train[[:space:]]' results/results_test_ddi_bias_only/bias_only/bias
+        run: grep '^train[[:space:]]' results/results_test_ddi_bias_only/bias_only/bias/default/parent_degree_bias_mqc.tsv
 
       - name: Check precomputed positive instance pairs
         if: matrix.mode == 'precomputed_split'
