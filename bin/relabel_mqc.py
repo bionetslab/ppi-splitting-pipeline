@@ -8,7 +8,7 @@ enter the hash of the tasks that write the *_mqc.tsv / *_mqc.html files.
 Copies every *_mqc file into --out, renumbering the Sample column of the TSVs
 (zero-padded NN, so MultiQC's alphabetical row sort follows the order):
   "<label>_<k>_<split>[_<tail>]" -> "<NN>_<label>_<split>[_<tail>]"   (utils.mqc_sample)
-  "<label>"                      -> "<N>_<label>"                     (utils.mqc_dataset)
+  "<label>"                      -> "<N>_<label>"                     (dataset-level row)
   "<label> | <tail>"             -> "<N>_<label> | <tail>"            (robustness_summary.py)
 and writes a MultiQC config whose report_section_order pins the section order.
 """

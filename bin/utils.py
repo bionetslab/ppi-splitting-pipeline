@@ -130,11 +130,6 @@ def mqc_sample(label, split):
     return f"{label}_{SPLIT_ORDER.index(split) + 1}_{split}"
 
 
-def mqc_dataset(label):
-    """Build a MultiQC Sample name for a row that covers a whole dataset."""
-    return label
-
-
 def mqc_category(name):
     """Same sort-key prefix as mqc_sample, for bar-chart categories that are
     already scoped to one dataset's own chart (no id_ qualification needed)."""

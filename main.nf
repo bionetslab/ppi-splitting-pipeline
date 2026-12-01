@@ -104,11 +104,15 @@ def checkMqcLabels(meta, negsets) {
 
 // Resolve the run's report order from every display label it will produce.
 // params.mqc_order may be a list (config) or a comma-separated string (CLI).
-def resolveMqcOrder(labels) {
-    def present   = labels.collect { l -> l.toString() }.unique()
+def resolveMqcOrder(rows) {
     def requested = (params.mqc_order instanceof CharSequence)
         ? params.mqc_order.toString().tokenize(',')*.trim().findAll { r -> r }
         : (params.mqc_order ?: []).collect { r -> r.toString().trim() }.findAll { r -> r }
+
+    def sheetOrder = !requested && rows.every { row -> row[0] != null }
+    def rankedRows = sheetOrder ? rows.toSorted { row -> row[0] } : rows
+    def present = rankedRows.collectMany { row -> row[1] }.unique()
+    if (sheetOrder) return present.join(',')
 
     def ordered = []
     requested.each { r ->
@@ -149,7 +153,7 @@ def buildDatasetsChannel() {
     // moduleDir, not projectDir: when included, projectDir is the embedding pipeline's.
     def rows = samplesheetToList(params.samplesheet, "${moduleDir}/assets/schema_input.json")
 
-    return channel.fromList(rows).map { rowList ->
+    return channel.fromList(rows.withIndex()).map { rowList, rowIndex ->
         def row = [fields, rowList].transpose().collectEntries { k, v -> [(k): v] }
 
         def meta = [
@@ -180,6 +184,7 @@ def buildDatasetsChannel() {
         if (isGiven(row.split_seed)) meta.split_seed = row.split_seed  // expandSeeds keeps it instead of expanding
         // An absent optional file is [], never null: a `path` input accepts [] but not null.
         def files = [
+            samplesheet_index: rowIndex,
             ppis             : row.ppis              ? file(row.ppis,              checkIfExists: true) : [],
             sequences        : row.sequences         ? file(row.sequences,         checkIfExists: true) : [],
             go_annotations   : row.go_annotations    ? file(row.go_annotations,    checkIfExists: true) : [],
@@ -302,18 +307,18 @@ workflow PPI_SPLITTING {
         if (f.candidate_network && !("ilp_candidates" in negsets)) {
             log.warn "${meta.id}: candidate_network supplied but negative_sampling_method does not list 'ilp_candidates' -- ignoring the network"
         }
-        tuple(meta, negsets, ("ilp_candidates" in negsets) ? f.candidate_network : [])
+        tuple(meta, negsets, ("ilp_candidates" in negsets) ? f.candidate_network : [], f.samplesheet_index)
     }
     // tuple(meta, [negset, ...]) -- the negative sets this row wants, in list order.
-    negsets_ch = prepared_ch.map { meta, negsets, cand -> tuple(meta, negsets) }
+    negsets_ch = prepared_ch.map { meta, negsets, cand, rowIndex -> tuple(meta, negsets) }
     // tuple(meta, candidate_network or [])
-    candidate_network_ch = prepared_ch.map { meta, negsets, cand -> tuple(meta, cand) }
+    candidate_network_ch = prepared_ch.map { meta, negsets, cand, rowIndex -> tuple(meta, cand) }
 
     // One comma-joined report order string; only MULTIQC takes it, so it stays out of other task hashes.
     mqc_order_ch = prepared_ch
-        .flatMap { meta, negsets, cand -> negsets.collect { ns -> mqcLabel(meta, ns) } }
-        .collect()
-        .map { labels -> resolveMqcOrder(labels) }
+        .map { meta, negsets, cand, rowIndex -> tuple(rowIndex, negsets.collect { ns -> mqcLabel(meta, ns) }) }
+        .collect(flat: false)
+        .map { rows -> resolveMqcOrder(rows) }
 
     if (params.bias_only) {
         // --bias_only: the four labelled splits come straight from the files map, one negative set per row.
