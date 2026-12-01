@@ -148,7 +148,7 @@ def write_neg_mqc(split_name, n_positives, n_negatives, gs_out, bar_out, id_):
             "# pconfig:\n"
             "#     - ID:\n"
             "#         title: 'ID'\n"
-            "#         description: 'Dataset ID'\n"
+            "#         description: 'Dataset ID, plus _<negative set> when the dataset has several'\n"
             "#     - n_positives:\n"
             "#         title: 'Positives'\n"
             "#         description: 'Positive PPIs in the split'\n"
