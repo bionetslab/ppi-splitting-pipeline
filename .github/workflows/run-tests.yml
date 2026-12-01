@@ -73,6 +73,33 @@ jobs:
           name: nextflow-log-robustness
           path: .nextflow.log
 
+  # Several negative sets (default, ilp, ilp_candidates) drawn from one positive split.
+  negsets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - name: Run several negative sets
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test -ansi-log false
+          --samplesheet assets/samplesheet_test_negsets.csv
+          --outdir results/results_test_negsets
+
+      # One suffixed split per set; test_realistic is shared and unsuffixed.
+      - name: Check output files
+        run: |
+          cd results/results_test_negsets/negsets
+          ls test_realistic.csv
+          for ns in default ilp ilp_candidates; do ls train_${ns}.csv val_${ns}.csv test_balanced_${ns}.csv; done
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-negsets
+          path: .nextflow.log
+
   modes:
     needs: full
     runs-on: ubuntu-latest

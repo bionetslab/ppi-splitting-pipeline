@@ -25,7 +25,7 @@ process SAMPLE_NEGATIVES_DEGREE {
         --ratio      ${ratio} \\
         ${uniform_flag} \\
         --seed       ${meta.sampling_seed} \\
-        --id         ${meta.id}
+        --id         ${meta.id}${nsuffix}
     """
 }
 
@@ -74,6 +74,6 @@ process SAMPLE_NEGATIVES_ILP {
         --residuals-out      ${label}_residuals_mqc.tsv \\
         --max-candidates     \$max_candidates \\
         --verbose \\
-        --id                 ${meta.id}
+        --id                 ${meta.id}${nsuffix}
     """
 }

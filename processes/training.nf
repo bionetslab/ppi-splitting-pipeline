@@ -37,6 +37,8 @@ process TRAIN_CLASSIFIER {
     tuple val(meta), val(negset), path("classifier_metrics_*_mqc.tsv"), emit: metrics
 
     script:
+    // Same suffix rule as the negative-set files, so each set gets its own MultiQC row.
+    def nsuffix = meta.negative_sampling_method.toString().tokenize(',').size() > 1 ? "_${negset}" : ""
     """
     train_classifier.py \\
         --train          ${train_csv} \\
@@ -45,6 +47,6 @@ process TRAIN_CLASSIFIER {
         --test_realistic ${test_realistic_csv} \\
         --embeddings     ${embeddings} \\
         --seed           ${meta.training_seed} \\
-        --id             ${meta.id}
+        --id             ${meta.id}${nsuffix}
     """
 }
