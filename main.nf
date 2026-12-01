@@ -49,6 +49,7 @@ include { QC }               from './subworkflows/qc'
 include { BIAS_DIAGNOSTICS } from './subworkflows/bias_diagnostics'
 include { ROBUSTNESS }       from './subworkflows/robustness'
 include { expandSeeds }      from './functions/seeds'
+include { negsetNames }      from './functions/negsets'
 
 def isGiven(v) {
     !(v == null || v == [])
@@ -70,7 +71,7 @@ def checkSplitFractions(meta) {
 // so embedding pipelines get the same cross-column checks.
 def parseNegsets(meta, candidate_network) {
     def known = ["default", "ilp", "ilp_candidates", "uniform"]
-    def names = meta.negative_sampling_method.toString().tokenize(',')*.trim().findAll { n -> n }
+    def names = negsetNames(meta.negative_sampling_method)
     if (!names) {
         error("Dataset '${meta.id}': negative_sampling_method is empty -- name at least one of ${known.join(', ')}.")
     }
@@ -125,7 +126,7 @@ def buildDatasetsChannel() {
             ilp_max_sec              : isGiven(row.ilp_max_sec)              ? row.ilp_max_sec              : params.ilp_max_sec,
             // --split_only keeps ilp/ilp_candidates and forces anything else to ilp.
             negative_sampling_method : params.split_only
-                ? ((isGiven(row.negative_sampling_method) && row.negative_sampling_method.toString().tokenize(',')*.trim().every { n -> n in ["ilp", "ilp_candidates"] }) ? row.negative_sampling_method : "ilp")
+                ? ((isGiven(row.negative_sampling_method) && negsetNames(row.negative_sampling_method).every { n -> n in ["ilp", "ilp_candidates"] }) ? row.negative_sampling_method : "ilp")
                 : (isGiven(row.negative_sampling_method) ? row.negative_sampling_method : params.negative_sampling_method),
             neg_ilp_time_limit       : isGiven(row.neg_ilp_time_limit)       ? row.neg_ilp_time_limit       : params.neg_ilp_time_limit,
             neg_ilp_lambda_degree    : isGiven(row.neg_ilp_lambda_degree)     ? row.neg_ilp_lambda_degree     : params.neg_ilp_lambda_degree,
@@ -231,7 +232,7 @@ workflow PPI_SPLITTING {
             if (missing) {
                 error("--split_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
             }
-            def neg_names = meta.negative_sampling_method.toString().tokenize(',')*.trim().findAll { n -> n }
+            def neg_names = negsetNames(meta.negative_sampling_method)
             if (meta.split_method != "ilp" || !neg_names || !neg_names.every { n -> n in ["ilp", "ilp_candidates"] }) {
                 error("--split_only runs the ILP path only, but dataset '${meta.id}' asks for split_method='${meta.split_method}', negative_sampling_method='${meta.negative_sampling_method}' (allowed: ilp, ilp_candidates or both).")
             }

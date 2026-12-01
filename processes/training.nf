@@ -1,3 +1,5 @@
+include { negsetSuffix } from '../functions/negsets'
+
 // Datasets requesting the same embedding_model share one embedding call over
 // the union of their train/val/test sequences, avoiding recomputation for
 // proteins in more than one dataset. stageAs auto-numbers fasta_files since
@@ -25,7 +27,7 @@ process EMBED_SEQUENCES {
 process TRAIN_CLASSIFIER {
     // Normal runs report the metrics through MultiQC only; --robustness_test also keeps every combination's metrics.
     // A row with several negative sets gets one subdirectory per set.
-    publishDir(path: { "${params.outdir}/${meta.id}/robustness/split${meta.split_seed}/sampling${meta.sampling_seed}/training${meta.training_seed}" + (meta.negative_sampling_method.toString().tokenize(',').size() > 1 ? "/${negset}" : "") }, mode: 'copy', enabled: params.robustness_test)
+    publishDir(path: { "${params.outdir}/${meta.id}/robustness/split${meta.split_seed}/sampling${meta.sampling_seed}/training${meta.training_seed}" + (negsetSuffix(meta, negset) ? "/${negset}" : "") }, mode: 'copy', enabled: params.robustness_test)
     tag "${meta.id}: seeds ${meta.split_seed}/${meta.sampling_seed}/${meta.training_seed}"
     label 'error_retry'
 
@@ -33,12 +35,10 @@ process TRAIN_CLASSIFIER {
     tuple val(meta), val(negset), path(train_csv), path(val_csv), path(test_balanced_csv), path(test_realistic_csv), path(embeddings)
 
     output:
-    tuple val(meta), path("classifier_metrics_*_mqc.tsv"), emit: mqc
     tuple val(meta), val(negset), path("classifier_metrics_*_mqc.tsv"), emit: metrics
 
     script:
-    // Same suffix rule as the negative-set files, so each set gets its own MultiQC row.
-    def nsuffix = meta.negative_sampling_method.toString().tokenize(',').size() > 1 ? "_${negset}" : ""
+    def nsuffix = negsetSuffix(meta, negset)  // each set gets its own MultiQC row
     """
     train_classifier.py \\
         --train          ${train_csv} \\

@@ -49,6 +49,6 @@ workflow TRAIN_BASELINE {
 
     emit:
     embeddings = embeddings
-    mqc        = clf.mqc
+    mqc        = clf.metrics.map { meta, negset, f -> tuple(meta, f) }  // for QC, which needs no negset
     metrics    = clf.metrics  // tuple(meta, negset, path or [paths])
 }

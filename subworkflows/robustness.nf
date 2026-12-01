@@ -1,4 +1,5 @@
 include { ROBUSTNESS_SUMMARY; MULTIQC } from '../processes/qc'
+include { negsetSuffix } from '../functions/negsets'
 
 // --robustness_test replaces BIAS_DIAGNOSTICS/QC: every dataset's classifier
 // metrics from all (split, sampling, training) seed combinations are
@@ -13,7 +14,7 @@ workflow ROBUSTNESS {
     // (id, negset, seeds, file) item per file before grouping per dataset and negative set.
     runs = clf_mqc.flatMap { meta, negset, f ->
         def files = (f instanceof List) ? f : [f]
-        def ns = meta.negative_sampling_method.toString().tokenize(',').size() > 1 ? negset : ""
+        def ns = negsetSuffix(meta, negset) ? negset : ""
         files.collect { ff -> tuple(meta.id, ns, [meta.split_seed, meta.sampling_seed, meta.training_seed], ff) }
     }.groupTuple(by: [0, 1])
 

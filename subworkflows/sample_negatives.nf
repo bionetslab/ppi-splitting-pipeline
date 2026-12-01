@@ -1,9 +1,5 @@
 include { SAMPLE_NEGATIVES_DEGREE; SAMPLE_NEGATIVES_ILP } from '../processes/negative_sampling'
-
-// Output filename suffix: "" for a single negative set, "_<negset>" for several.
-def negsuffix(negsets, negset) {
-    negsets.size() > 1 ? "_${negset}" : ""
-}
+include { negsetSuffix } from '../functions/negsets'
 
 // Re-emit the one test_realistic item under every negative set of the row. Every
 // set samples it uniformly with the same seed, so it is sampled once, unsuffixed.
@@ -39,7 +35,7 @@ workflow SAMPLE_NEGATIVES {
         .mix(test_ppis.map { meta, f -> tuple(meta, "test_balanced", f, 1.0) })
         .combine(negsets_ch, by: 0)
         .flatMap { meta, label, f, ratio, negsets ->
-            negsets.collect { ns -> tuple(meta, ns, label, negsuffix(negsets, ns), f, ratio) }
+            negsets.collect { ns -> tuple(meta, ns, label, negsetSuffix(meta, ns), f, ratio) }
         }
 
     // test_realistic is sampled once per row (see broadcastRealistic()), routed
