@@ -118,21 +118,22 @@ def load_embeddings(path):
 # MultiQC sample naming
 # ---------------------------------------------------------------------------
 
-# MultiQC sorts rows alphabetically by Sample name, so a plain f"{id}_{split}"
-# would show test_balanced, test_realistic, train, val. This numeric prefix
-# forces train/val/test/test_balanced/test_realistic order per dataset.
-SPLIT_SORT_KEY = {"train": 1, "val": 2, "test": 3, "test_balanced": 4, "test_realistic": 5, "discarded": 6}
+# MultiQC sorts rows alphabetically by Sample name. The <k> in mqc_sample() marks the split
+# for bin/relabel_mqc.py, which replaces it with the run-wide row number in the report;
+# mqc_category()'s prefix is the only thing ordering a per-dataset chart's bars.
+# Every split name passed to these must be listed here (unknown names raise ValueError).
+SPLIT_ORDER = ["train", "val", "test", "test_balanced", "test_realistic", "discarded"]
 
 
-def mqc_sample(id_, split):
+def mqc_sample(label, split):
     """Build a MultiQC Sample name for one dataset+split that sorts correctly."""
-    return f"{id_}_{SPLIT_SORT_KEY.get(split, 9)}_{split}"
+    return f"{label}_{SPLIT_ORDER.index(split) + 1}_{split}"
 
 
 def mqc_category(name):
     """Same sort-key prefix as mqc_sample, for bar-chart categories that are
     already scoped to one dataset's own chart (no id_ qualification needed)."""
-    return f"{SPLIT_SORT_KEY.get(name, 9)}_{name}"
+    return f"{SPLIT_ORDER.index(name) + 1}_{name}"
 
 
 def write_neg_mqc(split_name, n_positives, n_negatives, gs_out, bar_out, id_):

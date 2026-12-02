@@ -1,3 +1,6 @@
+include { mqcRowLabel } from '../functions/mqc_labels'
+
+// --id takes the row's MultiQC display label; publishDir paths still use meta.id.
 process SORT_PPIS {
     tag "${meta.id}: split seed ${meta.split_seed}"
 
@@ -51,7 +54,7 @@ process SPLIT_RANDOM {
         --val-split   ${meta.val_split} \\
         --test-split  ${meta.test_split} \\
         --seed        ${meta.split_seed} \\
-        --id          ${meta.id}
+        --id          ${mqcRowLabel(meta)}
     """
 }
 
@@ -152,7 +155,7 @@ process REMOVE_REDUNDANT {
         --test_fasta     ${test_fasta} \\
         --sim_train_val  ${sim_train_val} \\
         --sim_train_test ${sim_train_test} \\
-        --id             ${meta.id}
+        --id             ${mqcRowLabel(meta)}
     """
 }
 
