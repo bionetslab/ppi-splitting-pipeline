@@ -129,3 +129,101 @@ jobs:
         with:
           name: nextflow-log-${{ matrix.mode }}
           path: .nextflow.log
+
+  ddi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - name: Prepare local DDI references
+        run: pixi run -e test python tests/make_ddi_references.py .pfam_cache/pfam-ci
+
+      - name: Check DDI selection helpers
+        run: PYTHONPATH=bin pixi run -e test python tests/check_ddi_selection.py
+
+      - name: Run DDI test profile
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+          --pfam_release ci --pfam_regions .pfam_cache/pfam-ci/Pfam-A.regions.tsv.gz
+
+      - name: Check DDI outputs and split invariants
+        run: |
+          out=results/results_test_ddi
+          while IFS=, read -r id _; do
+            test -s "$out/$id/test_realistic_instances.csv"
+          done < <(tail -n +2 assets/samplesheet_test_ddi.csv)
+          for ns in ilp ilp_candidates; do test -s "$out/DDI_ILP_two_negsets/train_${ns}_instances.csv"; done
+          test -s "$out/multiqc/multiqc_report.html"
+          awk -F '\t' '$2 == "DDI_Leakage_split" && $3 > 0 && $4 ~ /^[0-9]/ { scored = 1 } END { exit !scored }' \
+            "$out/multiqc/multiqc_report_data/multiqc_classifier_metrics_test_balanced_family_table.txt"
+          pixi run -e test python tools/check_ddi_invariants.py --results "$out"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi
+          path: .nextflow.log
+
+  ddi_modes:
+    needs: ddi
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [split_only, bias_only, precomputed_split]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Run DDI --${{ matrix.mode }}
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+          --${{ matrix.mode }}
+          --samplesheet assets/samplesheet_test_ddi_${{ matrix.mode }}.csv
+          --outdir results/results_test_ddi_${{ matrix.mode }}
+
+      - name: Check split-only invariants
+        if: matrix.mode == 'split_only'
+        run: >-
+          pixi run -e test python tools/check_ddi_invariants.py
+          --results results/results_test_ddi_split_only/split_only
+          --instances results/results_test_ddi/DDI_ILP_split/data/instances.tsv
+
+      - name: Check parent-degree bias
+        if: matrix.mode == 'bias_only'
+        run: grep -r --include='parent_degree_bias_mqc.tsv' '^train[[:space:]]' results/results_test_ddi_bias_only/bias_only/bias
+
+      - name: Check precomputed positive instance pairs
+        if: matrix.mode == 'precomputed_split'
+        run: |
+          pixi run -e test python - <<'PY'
+          from pathlib import Path
+          from tools.check_ddi_invariants import positive_pairs, read_rows
+
+          [row] = read_rows("assets/samplesheet_test_ddi_precomputed_split.csv")
+          out = Path("results/results_test_ddi_precomputed_split") / row["id"]
+          for split in ("train", "val", "test_balanced"):
+              expected = positive_pairs(read_rows(row[f"{split}_ppis"]))
+              actual = positive_pairs(read_rows(out / f"{split}_instances.csv"))
+              assert expected, f"{split} has no input positives"
+              assert actual == expected, f"{split}: {len(actual ^ expected)} differing positive pairs"
+          PY
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi-${{ matrix.mode }}
+          path: .nextflow.log
