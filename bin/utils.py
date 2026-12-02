@@ -118,18 +118,62 @@ def load_embeddings(path):
 # MultiQC sample naming
 # ---------------------------------------------------------------------------
 
-# MultiQC sorts rows alphabetically by Sample name, so a plain f"{id}_{split}"
-# would show test_balanced, test_realistic, train, val. This numeric prefix
-# forces train/val/test/test_balanced/test_realistic order per dataset.
-SPLIT_SORT_KEY = {"train": 1, "val": 2, "test": 3, "test_balanced": 4, "test_realistic": 5, "discarded": 6}
+# MultiQC sorts rows alphabetically by Sample name. The <k> in mqc_sample() marks the split
+# for bin/relabel_mqc.py, which replaces it with the run-wide row number in the report;
+# mqc_category()'s prefix is the only thing ordering a per-dataset chart's bars.
+# Every split name passed to these must be listed here (unknown names raise ValueError).
+SPLIT_ORDER = ["train", "val", "test", "test_balanced", "test_realistic", "discarded"]
 
 
-def mqc_sample(id_, split):
+def mqc_sample(label, split):
     """Build a MultiQC Sample name for one dataset+split that sorts correctly."""
-    return f"{id_}_{SPLIT_SORT_KEY.get(split, 9)}_{split}"
+    return f"{label}_{SPLIT_ORDER.index(split) + 1}_{split}"
 
 
 def mqc_category(name):
     """Same sort-key prefix as mqc_sample, for bar-chart categories that are
     already scoped to one dataset's own chart (no id_ qualification needed)."""
-    return f"{SPLIT_SORT_KEY.get(name, 9)}_{name}"
+    return f"{SPLIT_ORDER.index(name) + 1}_{name}"
+
+
+def write_neg_mqc(split_name, n_positives, n_negatives, gs_out, bar_out, id_):
+    """General Statistics row and Positive vs Negative bar for one sampled split; shared by both negative
+    samplers so every negative set shows up in both."""
+    # Same 'id' across datasets lets MultiQC merge them into one table/plot;
+    # Sample is dataset-qualified so rows don't collide across datasets.
+    sample = mqc_sample(id_, split_name)
+    with open(gs_out, "w") as fh:
+        fh.write(
+            "# id: 'neg_generalstats'\n"
+            "# plot_type: 'generalstats'\n"
+            "# pconfig:\n"
+            "#     - ID:\n"
+            "#         title: 'ID'\n"
+            "#         description: 'Dataset ID, plus _<negative set> when the dataset has several'\n"
+            "#     - n_positives:\n"
+            "#         title: 'Positives'\n"
+            "#         description: 'Positive PPIs in the split'\n"
+            "#         format: '{:,.0f}'\n"
+            "#         scale: 'Blues'\n"
+            "#     - n_negatives:\n"
+            "#         title: 'Negatives'\n"
+            "#         description: 'Sampled negatives for the split'\n"
+            "#         format: '{:,.0f}'\n"
+            "#         scale: 'Oranges'\n"
+            "Sample\tID\tn_positives\tn_negatives\n"
+            f"{sample}\t{id_}\t{n_positives}\t{n_negatives}\n"
+        )
+
+    with open(bar_out, "w") as fh:
+        fh.write(
+            "# id: 'pos_neg_bar'\n"
+            "# section_name: 'Positive vs Negative Pairs'\n"
+            "# description: 'Positive and sampled negative pairs per split, across every dataset.'\n"
+            "# plot_type: 'bargraph'\n"
+            "# pconfig:\n"
+            "#     id: 'pos_neg_bar_plot'\n"
+            "#     title: 'Positive vs Negative PPIs per Split'\n"
+            "#     ylab: '# Pairs'\n"
+            "Sample\tPositives\tNegatives\n"
+            f"{sample}\t{n_positives}\t{n_negatives}\n"
+        )

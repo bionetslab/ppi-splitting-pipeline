@@ -46,6 +46,12 @@ You provide all parameters for the pipeline via a samplesheet CSV where one row 
 | fast-run  | data/my_ppis.csv | kahip        | default                  |
 | split-ilp | data/my_ppis.csv | ilp          | default                  |
 | all-ilp   | data/my_ppis.csv | ilp          | ilp                      |
+| multi-neg | data/my_ppis.csv | kahip        | "default,ilp"            |
+
+`negative_sampling_method` is `default` (degree-preserving), `uniform`, `ilp`, or `ilp_candidates` (the ILP
+sampler restricted to the scored pairs in the row's `candidate_network` column, a CSV with `protein1,protein2,w`).
+A quoted comma list samples several negative sets on the same positive split; `test_realistic` is sampled once and
+shared by all of them. Such a row gets a `_<method>` suffix on its output files and MultiQC rows.
 
 Solvers and the Gurobi license are run-wide parameters, not samplesheet columns: `--ilp_solver`, `--neg_ilp_solver`, `--gurobi_license path/to/gurobi.lic`.
 
@@ -91,7 +97,8 @@ only once. The first seed of each list is the default, so one combination reprod
 Bias diagnostics and QC are skipped; the MultiQC report instead shows a per-dataset table with the
 mean and standard deviation of every classifier metric, split into the contribution of each seed
 source. Outputs land in `results/<id>/robustness/split<S>/sampling<N>/training<T>/`, with the
-summary in `results/<id>/robustness/robustness_runs.tsv` and `robustness_summary_mqc.tsv`.
+summary in `results/<id>/robustness/robustness_runs.tsv` and `robustness_summary_mqc.tsv`
+(a row with several negative sets gets one `<method>/` subfolder per set in both places).
 `--robustness_test` can't be combined with `--split_only` or `--bias_only`.
 
 ```
@@ -116,6 +123,71 @@ expanded over the sampling and training seeds only, so the summary again covers 
 ### View the report
 
 The MultiQC report can be found at `results/multiqc/multiqc_report.html`, which you can view in a browser.
+
+Datasets appear in samplesheet order. `--mqc_order` sets your own order by display label: the `id`, or
+`<id>_<method>` for a row with several negative sets. Listed labels come first; the rest follow alphabetically.
+
+```
+nextflow run main.nf --samplesheet samplesheet.csv --outdir results --mqc_order "multi-neg_ilp,fast-run"
+```
+
+### Use as a subworkflow
+
+Another pipeline can include the whole pipeline as the named workflow `PPI_SPLITTING`:
+
+```groovy
+// nextflow.config of the calling pipeline
+includeConfig 'ppi-splitting-pipeline/conf/params.config'
+```
+
+```groovy
+include { PPI_SPLITTING } from './ppi-splitting-pipeline/main'
+
+workflow {
+    // One dataset = one samplesheet row: HIPPIE, KaHIP split, two negative sets.
+    def meta = [
+        id                       : 'hippie',
+        split_method             : 'kahip',
+        negative_sampling_method : 'default,ilp',
+        mqc_labels               : [default: 'HIPPIE (degree)', ilp: 'HIPPIE (ILP)'],  // optional report names
+        // Every other setting must be present too; here the defaults.
+        embedding_model          : params.embedding_model,
+        cdhit_identity           : params.cdhit_identity,
+        cdhit_wordsize           : params.cdhit_wordsize,
+        edge_weight              : params.edge_weight,
+        kahip_k                  : params.kahip_k,
+        ilp_kahip_k              : params.ilp_kahip_k,
+        train_split              : params.train_split,
+        val_split                : params.val_split,
+        test_split               : params.test_split,
+        ilp_epsilon              : params.ilp_epsilon,
+        ilp_max_sec              : params.ilp_max_sec,
+        neg_ilp_time_limit       : params.neg_ilp_time_limit,
+        neg_ilp_lambda_degree    : params.neg_ilp_lambda_degree,
+        neg_ilp_lambda_taxon_pair: params.neg_ilp_lambda_taxon_pair,
+        neg_ilp_lambda_self_loop : params.neg_ilp_lambda_self_loop,
+        neg_ilp_lambda_jaccard   : params.neg_ilp_lambda_jaccard,
+        neg_ilp_pool_factor      : params.neg_ilp_pool_factor,
+    ]
+    // Input files; [] where a dataset has none.
+    def files = [
+        samplesheet_index  : 0,  // report position; leave out for alphabetical order
+        ppis               : file('data/HIPPIE-current.csv'),
+        sequences          : [], go_annotations: [], species: [], blast_results: [],
+        candidate_network  : [], partition: [], node_mapping: [],
+        train_ppis         : [], val_ppis: [], test_balanced_ppis: [], test_realistic_ppis: [],
+    ]
+
+    out = PPI_SPLITTING(channel.of(tuple(meta, files)))
+    out.labelled.view()  // tuple(meta, negset, split, csv), e.g. (…, 'ilp', 'train', train_ilp.csv)
+}
+```
+
+- The datasets are checked just like samplesheet rows.
+- Also emitted: `out.sequences` and `out.multiqc_report`.
+- Declare `split_only`, `bias_only`, `precomputed_split` and `robustness_test` as `Boolean` in your entry script's
+  `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String `"false"`, which
+  counts as true.
 
 ---
 

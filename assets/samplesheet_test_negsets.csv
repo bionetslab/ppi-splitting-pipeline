@@ -1,0 +1,2 @@
+id,ppis,candidate_network,embedding_model,neg_ilp_time_limit,negative_sampling_method
+negsets,data/test_ppis.csv,data/test_candidate_network.csv,none,60,"default,ilp,ilp_candidates"

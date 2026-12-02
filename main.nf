@@ -1,6 +1,42 @@
 #!/usr/bin/env nextflow
 nextflow.enable.dsl=2
 
+// Parameter types only (defaults live in conf/params.config): Nextflow 26 passes CLI values
+// as Strings, so `--split_only false` would be truthy. Only the entry script's block counts.
+params {
+    split_only: Boolean
+    bias_only: Boolean
+    precomputed_split: Boolean
+    robustness_test: Boolean
+    split_seed: Integer
+    sampling_seed: Integer
+    training_seed: Integer
+    bias_seed: Integer
+    heatmap_max_per_split: Integer
+
+    // clustering
+    cdhit_identity: Float
+    cdhit_wordsize: Integer
+    kahip_k: Integer
+    ilp_kahip_k: Integer
+
+    // positive split
+    train_split: Float
+    val_split: Float
+    test_split: Float
+    ilp_epsilon: Float
+    ilp_max_sec: Integer
+
+    // negative sampling
+    neg_ilp_lambda_degree: Float
+    neg_ilp_lambda_taxon_pair: Float
+    neg_ilp_lambda_self_loop: Float
+    neg_ilp_lambda_jaccard: Float
+    neg_ilp_pool_factor: Integer
+    neg_ilp_time_limit: Integer
+    neg_ilp_mip_gap: Float
+}
+
 include { samplesheetToList } from 'plugin/nf-schema'
 
 include { DATA_PREP }        from './subworkflows/data_prep'
@@ -13,6 +49,9 @@ include { QC }               from './subworkflows/qc'
 include { BIAS_DIAGNOSTICS } from './subworkflows/bias_diagnostics'
 include { ROBUSTNESS }       from './subworkflows/robustness'
 include { expandSeeds }      from './functions/seeds'
+include { negsetNames }      from './functions/negsets'
+
+include { mqcLabel }        from './functions/mqc_labels'
 
 def isGiven(v) {
     !(v == null || v == [])
@@ -20,14 +59,83 @@ def isGiven(v) {
 
 // val or test may be 0, but not both; train never.
 def checkSplitFractions(meta) {
-    def (train, val, test) = [meta.train_split, meta.val_split, meta.test_split].collect { it.toString().toBigDecimal() }
-    if (train == 0 || (val == 0 && test == 0) || (train + val + test - 1).abs() > 1e-6) {
-        error("Dataset '${meta.id}': train_split=${train}, val_split=${val}, test_split=${test} -- train_split must be > 0, val_split and test_split must not both be 0, and the three must sum to 1.")
+    def fractions = [meta.train_split, meta.val_split, meta.test_split]
+    if (!fractions.every { it.toString().isBigDecimal() }) {
+        error("Dataset '${meta.id}': train_split=${fractions[0]}, val_split=${fractions[1]}, test_split=${fractions[2]} -- all three must be numbers.")
+    }
+    def (train, val, test) = fractions.collect { it.toString().toBigDecimal() }
+    if (train <= 0 || val < 0 || test < 0 || (val == 0 && test == 0) || (train + val + test - 1).abs() > 1e-6) {
+        error("Dataset '${meta.id}': train_split=${train}, val_split=${val}, test_split=${test} -- train_split must be > 0, val_split and test_split must be >= 0 and not both 0, and the three must sum to 1.")
     }
 }
 
+// Parse and validate one row's comma-separated negative-set list. Called from PPI_SPLITTING
+// so embedding pipelines get the same cross-column checks.
+def parseNegsets(meta, candidate_network) {
+    def known = ["default", "ilp", "ilp_candidates", "uniform"]
+    def names = negsetNames(meta.negative_sampling_method)
+    if (!names) {
+        error("Dataset '${meta.id}': negative_sampling_method is empty -- name at least one of ${known.join(', ')}.")
+    }
+    def unknown = names.findAll { n -> !(n in known) }
+    if (unknown) {
+        error("Dataset '${meta.id}': unknown negative_sampling_method ${unknown.join(', ')} (known: ${known.join(', ')}).")
+    }
+    if (names.size() != new HashSet(names).size()) {
+        error("Dataset '${meta.id}': negative_sampling_method '${meta.negative_sampling_method}' names a method more than once.")
+    }
+    if ("ilp_candidates" in names && !candidate_network) {
+        error("Dataset '${meta.id}': negative_sampling_method lists 'ilp_candidates' but the row supplies no candidate_network.")
+    }
+    return names
+}
+
+// Warn when meta.mqc_labels does not cover exactly the row's negative sets.
+def checkMqcLabels(meta, negsets) {
+    if (!(meta.mqc_labels instanceof Map)) {
+        return
+    }
+    def given    = meta.mqc_labels.keySet().collect { k -> k.toString() }
+    def expected = negsets.collect { n -> n.toString() }
+    if (given.toSorted() != expected.toSorted()) {
+        log.warn "Dataset '${meta.id}': mqc_labels covers ${given.toSorted().join(', ')} but the row asks for negative sets ${expected.toSorted().join(', ')} -- missing sets fall back to '<id>_<negset>'."
+    }
+}
+
+// Resolve the run's report order from every display label it will produce.
+// params.mqc_order may be a list (config) or a comma-separated string (CLI).
+def resolveMqcOrder(rows) {
+    def requested = (params.mqc_order instanceof CharSequence)
+        ? params.mqc_order.toString().tokenize(',')*.trim().findAll { r -> r }
+        : (params.mqc_order ?: []).collect { r -> r.toString().trim() }.findAll { r -> r }
+
+    def sheetOrder = !requested && rows.every { row -> row[0] != null }
+    def rankedRows = sheetOrder ? rows.toSorted { row -> row[0] } : rows
+    def present = rankedRows.collectMany { row -> row[1] }.unique()
+    if (sheetOrder) return present.join(',')
+
+    def ordered = []
+    requested.each { r ->
+        if (!(r in present)) {
+            log.warn "mqc_order names '${r}', which is not a display label of this run -- ignoring it. Labels present: ${present.toSorted().join(', ')}"
+        }
+        else if (r in ordered) {
+            log.warn "mqc_order names '${r}' more than once -- keeping the first occurrence."
+        }
+        else {
+            ordered << r
+        }
+    }
+    // Labels the list did not mention, appended alphabetically.
+    def leftover = (present - ordered).toSorted()
+    if (requested && !ordered) {
+        log.warn "mqc_order was given but matched none of this run's display labels, so the report order is alphabetical. Labels present: ${present.toSorted().join(', ')}"
+    }
+    return (ordered + leftover).join(',')
+}
+
 // One row per PPI dataset. Anything left blank in the samplesheet falls back to the corresponding default in
-// nextflow.config, so a single run can process several datasets in parallel, each with its own overrides.
+// conf/params.config, so a single run can process several datasets in parallel, each with its own overrides.
 def buildDatasetsChannel() {
     // samplesheetToList() returns each row as a positional list, not a map.
     // Order here must match assets/schema_input.json's `properties`.
@@ -42,54 +150,11 @@ def buildDatasetsChannel() {
         "neg_ilp_lambda_taxon_pair", "neg_ilp_lambda_self_loop", "neg_ilp_lambda_jaccard",
         "neg_ilp_pool_factor", "split_seed",
     ]
-    def rows = samplesheetToList(params.samplesheet, "${projectDir}/assets/schema_input.json")
+    // moduleDir, not projectDir: when included, projectDir is the embedding pipeline's.
+    def rows = samplesheetToList(params.samplesheet, "${moduleDir}/assets/schema_input.json")
 
-    return channel.fromList(rows).map { rowList ->
+    return channel.fromList(rows.withIndex()).map { rowList, rowIndex ->
         def row = [fields, rowList].transpose().collectEntries { k, v -> [(k): v] }
-
-        // Every mode except --bias_only/--precomputed_split reads the raw PPI CSV (DATA_PREP/
-        // SPLIT_POSITIVES); those two never touch it, so ppis may be left blank there.
-        if (!params.bias_only && !params.precomputed_split && !isGiven(row.ppis)) {
-            error("ppis is required for every samplesheet row unless --bias_only or --precomputed_split is set (row '${row.id}' is missing it).")
-        }
-
-        // precomputed_split skips CLUSTERING/SPLIT_POSITIVES: the positives come from the given labelled splits
-        // (their negatives are discarded and re-sampled), BLAST hits and sequences/GO/species must be supplied.
-        if (params.precomputed_split) {
-            if (!(row.train_ppis && row.val_ppis && row.test_balanced_ppis
-                  && row.sequences && row.go_annotations && row.species && row.blast_results)) {
-                error("--precomputed_split requires every samplesheet row to supply train_ppis, val_ppis, test_balanced_ppis, sequences, go_annotations, species, and blast_results (row '${row.id}' is missing at least one).")
-            }
-        }
-
-        if (isGiven(row.split_seed) && !params.precomputed_split) {
-            error("split_seed is only used with --precomputed_split (row '${row.id}').")
-        }
-        // Without it, --robustness_test would re-label the same given split as each of the 3 split seeds
-        if (params.precomputed_split && params.robustness_test && !isGiven(row.split_seed)) {
-            error("--precomputed_split --robustness_test needs split_seed on every row: one row per released split (row '${row.id}' is missing it).")
-        }
-
-        // split_only skips FETCH_DATA/CLUSTERING/TRAIN_BASELINE/QC entirely,
-        // split/negative-sampling method choice is no longer per-dataset; it's always the ILP path.
-        if (params.split_only) {
-            if (!(row.sequences && row.go_annotations && row.species && row.partition && row.node_mapping)) {
-                error("--split_only requires every samplesheet row to supply sequences, go_annotations, species, partition, and node_mapping (row '${row.id}' is missing at least one).")
-            }
-        }
-
-        // bias_only skips DATA_PREP/CLUSTERING/SPLIT_POSITIVES/
-        // SAMPLE_NEGATIVES/TRAIN_BASELINE entirely, so the splits, BLAST hits, GO/species tables, and embeddings
-        // must all be supplied precomputed.
-        if (params.bias_only) {
-            if (!(row.train_ppis && row.val_ppis && row.test_balanced_ppis && row.test_realistic_ppis
-                  && row.go_annotations && row.species && row.blast_results)) {
-                error("--bias_only requires every samplesheet row to supply train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis, go_annotations, species, and blast_results (row '${row.id}' is missing at least one).")
-            }
-            if (!isGiven(row.embedding_model) || row.embedding_model in ["none", "esm2", "prot_t5"]) {
-                error("--bias_only requires embedding_model to be a path to a precomputed .npz (row '${row.id}' has '${row.embedding_model}') -- there's no embedding step to compute it.")
-            }
-        }
 
         def meta = [
             id                       : row.id,
@@ -105,7 +170,10 @@ def buildDatasetsChannel() {
             test_split               : isGiven(row.test_split)               ? row.test_split               : params.test_split,
             ilp_epsilon              : isGiven(row.ilp_epsilon)              ? row.ilp_epsilon              : params.ilp_epsilon,
             ilp_max_sec              : isGiven(row.ilp_max_sec)              ? row.ilp_max_sec              : params.ilp_max_sec,
-            negative_sampling_method : params.split_only ? "ilp" : (isGiven(row.negative_sampling_method) ? row.negative_sampling_method : params.negative_sampling_method),
+            // --split_only keeps ilp/ilp_candidates and forces anything else to ilp.
+            negative_sampling_method : params.split_only
+                ? ((isGiven(row.negative_sampling_method) && negsetNames(row.negative_sampling_method).every { n -> n in ["ilp", "ilp_candidates"] }) ? row.negative_sampling_method : "ilp")
+                : (isGiven(row.negative_sampling_method) ? row.negative_sampling_method : params.negative_sampling_method),
             neg_ilp_time_limit       : isGiven(row.neg_ilp_time_limit)       ? row.neg_ilp_time_limit       : params.neg_ilp_time_limit,
             neg_ilp_lambda_degree    : isGiven(row.neg_ilp_lambda_degree)     ? row.neg_ilp_lambda_degree     : params.neg_ilp_lambda_degree,
             neg_ilp_lambda_taxon_pair: isGiven(row.neg_ilp_lambda_taxon_pair) ? row.neg_ilp_lambda_taxon_pair : params.neg_ilp_lambda_taxon_pair,
@@ -114,27 +182,40 @@ def buildDatasetsChannel() {
             neg_ilp_pool_factor      : isGiven(row.neg_ilp_pool_factor)       ? row.neg_ilp_pool_factor       : params.neg_ilp_pool_factor,
         ]
         if (isGiven(row.split_seed)) meta.split_seed = row.split_seed  // expandSeeds keeps it instead of expanding
-        if (!params.bias_only) {
-            checkSplitFractions(meta)
-        }
-        tuple(meta,
-            row.ppis              ? file(row.ppis,              checkIfExists: true) : [],
-            row.sequences         ? file(row.sequences,         checkIfExists: true) : [],
-            row.go_annotations    ? file(row.go_annotations,    checkIfExists: true) : [],
-            row.species           ? file(row.species,           checkIfExists: true) : [],
-            row.blast_results     ? file(row.blast_results,     checkIfExists: true) : [],
-            row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
-            row.partition         ? file(row.partition,         checkIfExists: true) : [],
-            row.node_mapping      ? file(row.node_mapping,      checkIfExists: true) : [],
-            row.train_ppis          ? file(row.train_ppis,          checkIfExists: true) : [],
-            row.val_ppis             ? file(row.val_ppis,             checkIfExists: true) : [],
-            row.test_balanced_ppis   ? file(row.test_balanced_ppis,   checkIfExists: true) : [],
-            row.test_realistic_ppis  ? file(row.test_realistic_ppis,  checkIfExists: true) : [],
-        )
+        // An absent optional file is [], never null: a `path` input accepts [] but not null.
+        def files = [
+            samplesheet_index: rowIndex,
+            ppis             : row.ppis              ? file(row.ppis,              checkIfExists: true) : [],
+            sequences        : row.sequences         ? file(row.sequences,         checkIfExists: true) : [],
+            go_annotations   : row.go_annotations    ? file(row.go_annotations,    checkIfExists: true) : [],
+            species          : row.species           ? file(row.species,           checkIfExists: true) : [],
+            blast_results    : row.blast_results     ? file(row.blast_results,     checkIfExists: true) : [],
+            candidate_network: row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
+            partition        : row.partition         ? file(row.partition,         checkIfExists: true) : [],
+            node_mapping     : row.node_mapping      ? file(row.node_mapping,      checkIfExists: true) : [],
+            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced
+            train_ppis         : row.train_ppis         ? file(row.train_ppis,         checkIfExists: true) : [],
+            val_ppis           : row.val_ppis           ? file(row.val_ppis,           checkIfExists: true) : [],
+            test_balanced_ppis : row.test_balanced_ppis ? file(row.test_balanced_ppis, checkIfExists: true) : [],
+            test_realistic_ppis: row.test_realistic_ppis ? file(row.test_realistic_ppis, checkIfExists: true) : [],
+        ]
+        tuple(meta, files)
     }
 }
 
-workflow {
+// The whole pipeline, as a named workflow so another project can `include` it.
+workflow PPI_SPLITTING {
+    take:
+    datasets_ch   // tuple(meta, filesMap); filesMap keys as in buildDatasetsChannel(), absent = [].
+                  // meta may carry an optional mqc_labels map (negset -> MultiQC label).
+
+    main:
+    // A parent pipeline without the typed params block above passes `--x false` as the truthy String "false".
+    ["split_only", "bias_only", "precomputed_split", "robustness_test"].each { k ->
+        if (params[k] instanceof CharSequence) {
+            error("--${k} is the String '${params[k]}'; declare it Boolean in the entry script's params block.")
+        }
+    }
     if (params.robustness_test && (params.split_only || params.bias_only)) {
         error("--robustness_test needs the full pipeline and can't be combined with --split_only or --bias_only.")
     }
@@ -142,47 +223,129 @@ workflow {
         error("--precomputed_split can't be combined with --split_only or --bias_only.")
     }
 
-    datasets_ch = buildDatasetsChannel()
+    // Validate every caller's datasets here, never rewrite meta: it is the join key.
+    checked_ch = datasets_ch.map { meta, f ->
+        // Every mode except --bias_only/--precomputed_split reads the raw PPI CSV (DATA_PREP/
+        // SPLIT_POSITIVES); those two never touch it, so ppis may be left blank there.
+        if (!params.bias_only && !params.precomputed_split && !f.ppis) {
+            error("Dataset '${meta.id}' supplies no ppis file, which every mode except --bias_only and --precomputed_split reads.")
+        }
+        if (!params.bias_only) {
+            checkSplitFractions(meta)
+            if (!(meta.split_method.toString() in ["ilp", "random", "kahip"])) {
+                error("Dataset '${meta.id}': unknown split_method '${meta.split_method}' (known: ilp, random, kahip).")
+            }
+        }
+        // bias_only skips DATA_PREP/CLUSTERING/SPLIT_POSITIVES/
+        // SAMPLE_NEGATIVES/TRAIN_BASELINE entirely, so the splits, BLAST hits, GO/species tables, and embeddings
+        // must all be supplied precomputed.
+        if (params.bias_only) {
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "go_annotations", "species", "blast_results"]
+            def missing = required.findAll { k -> !f[k] }
+            if (missing) {
+                error("--bias_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
+            }
+            if (!meta.embedding_model.toString().endsWith(".npz")) {
+                error("--bias_only requires embedding_model to be a path to a precomputed .npz (dataset '${meta.id}' has '${meta.embedding_model}') -- there's no embedding step to compute it.")
+            }
+        }
+        // precomputed_split skips CLUSTERING/SPLIT_POSITIVES: the positives come from the given labelled splits
+        // (their negatives are discarded and re-sampled), BLAST hits and sequences/GO/species must be supplied.
+        if (params.precomputed_split) {
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "sequences", "go_annotations", "species", "blast_results"]
+            def missing = required.findAll { k -> !f[k] }
+            if (missing) {
+                error("--precomputed_split requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
+            }
+        }
+        // expandSeeds keeps a seed already in meta, so a caller's key would replace that level's expansion.
+        if (meta.containsKey("sampling_seed") || meta.containsKey("training_seed")) {
+            error("Dataset '${meta.id}' sets sampling_seed or training_seed in meta; these come from --sampling_seed and --training_seed only.")
+        }
+        if (meta.containsKey("split_seed") && !params.precomputed_split) {
+            error("split_seed is only used with --precomputed_split (dataset '${meta.id}').")
+        }
+        if (meta.containsKey("split_seed") && !meta.split_seed.toString().isBigInteger()) {
+            error("Dataset '${meta.id}': split_seed '${meta.split_seed}' is not an integer.")
+        }
+        // Without it, --robustness_test would re-label the same given split as each of the 3 split seeds
+        if (params.precomputed_split && params.robustness_test && !meta.containsKey("split_seed")) {
+            error("--precomputed_split --robustness_test needs split_seed on every dataset: one per released split (dataset '${meta.id}' is missing it).")
+        }
+        // split_only skips FETCH_DATA/CLUSTERING/TRAIN_BASELINE/QC entirely,
+        // split/negative-sampling method choice is no longer per-dataset; it's always the ILP path.
+        if (params.split_only) {
+            def required = ["sequences", "go_annotations", "species", "partition", "node_mapping"]
+            def missing = required.findAll { k -> !f[k] }
+            if (missing) {
+                error("--split_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
+            }
+            def neg_names = negsetNames(meta.negative_sampling_method)
+            if (meta.split_method != "ilp" || !neg_names || !neg_names.every { n -> n in ["ilp", "ilp_candidates"] }) {
+                error("--split_only runs the ILP path only, but dataset '${meta.id}' asks for split_method='${meta.split_method}', negative_sampling_method='${meta.negative_sampling_method}' (allowed: ilp, ilp_candidates or both).")
+            }
+        }
+        tuple(meta, f)
+    }
+
+    ppis_ch = checked_ch.map { meta, f -> tuple(meta, f.ppis) }
+
+    // Gate the candidate network on ilp_candidates once, here.
+    prepared_ch = checked_ch.map { meta, f ->
+        def negsets = parseNegsets(meta, f.candidate_network)
+        if (params.bias_only && negsets.size() != 1) {
+            error("Dataset '${meta.id}': --bias_only takes one negative set per row, but negative_sampling_method names ${negsets.size()} (${negsets.join(', ')}).")
+        }
+        checkMqcLabels(meta, negsets)
+        // Labels travel comma-joined and single-quoted into MULTIQC's shell command.
+        negsets.each { ns ->
+            def lbl = mqcLabel(meta, ns)
+            if (lbl.contains(',') || lbl.contains("'")) {
+                error("Dataset '${meta.id}': MultiQC label '${lbl}' contains ',' or a single quote, which the report order can't carry -- rename the id (or its mqc_labels entry).")
+            }
+        }
+        if (f.candidate_network && !("ilp_candidates" in negsets)) {
+            log.warn "${meta.id}: candidate_network supplied but negative_sampling_method does not list 'ilp_candidates' -- ignoring the network"
+        }
+        tuple(meta, negsets, ("ilp_candidates" in negsets) ? f.candidate_network : [], f.samplesheet_index)
+    }
+    // tuple(meta, [negset, ...]) -- the negative sets this row wants, in list order.
+    negsets_ch = prepared_ch.map { meta, negsets, cand, rowIndex -> tuple(meta, negsets) }
+    // tuple(meta, candidate_network or [])
+    candidate_network_ch = prepared_ch.map { meta, negsets, cand, rowIndex -> tuple(meta, cand) }
+
+    // One comma-joined report order string; only MULTIQC takes it, so it stays out of other task hashes.
+    mqc_order_ch = prepared_ch
+        .map { meta, negsets, cand, rowIndex -> tuple(rowIndex, negsets.collect { ns -> mqcLabel(meta, ns) }) }
+        .collect(flat: false)
+        .map { rows -> resolveMqcOrder(rows) }
 
     if (params.bias_only) {
-        bias_paths = datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis ->
-            [
-                meta          : meta,
-                train         : train_ppis,
-                val           : val_ppis,
-                test_balanced : test_balanced_ppis,
-                test_realistic: test_realistic_ppis,
-                blast         : blast_results,
-                embeddings    : file(meta.embedding_model, checkIfExists: true),
-                go_annotations: go_annotations,
-                species       : species,
-            ]
-        }
-
-        BIAS_DIAGNOSTICS(
-            bias_paths.map { p -> tuple(p.meta, p.train) },
-            bias_paths.map { p -> tuple(p.meta, p.val) },
-            bias_paths.map { p -> tuple(p.meta, p.test_balanced) },
-            bias_paths.map { p -> tuple(p.meta, p.test_realistic) },
-            bias_paths.map { p -> tuple(p.meta, p.blast) },
-            bias_paths.map { p -> tuple(p.meta, p.embeddings) },
-            bias_paths.map { p -> tuple(p.meta, p.go_annotations) },
-            bias_paths.map { p -> tuple(p.meta, p.species) },
+        // --bias_only: the four labelled splits come straight from the files map, one negative set per row.
+        bias_in = checked_ch.join(negsets_ch).map { meta, f, negsets -> tuple(meta, negsets[0], f) }
+        bias = BIAS_DIAGNOSTICS(
+            bias_in.map { meta, ns, f -> tuple(meta, ns, f.train_ppis) },
+            bias_in.map { meta, ns, f -> tuple(meta, ns, f.val_ppis) },
+            bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_balanced_ppis) },
+            bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
+            checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
+            checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
+            checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
+            checked_ch.map { meta, f -> tuple(meta, f.species) }
         )
+
+        // Every emit is defined in both branches so its shape does not depend on the mode.
+        sequences_ch        = channel.empty()
+        labelled_ch         = channel.empty()
+        multiqc_report_ch   = channel.empty()
     } else {
-        ppis_ch = datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, ppis) }
-
-        data = DATA_PREP(
-            datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis ->
-                tuple(meta, ppis, sequences, go_annotations, species, blast_results, candidate_network)
-            }
-        )
+        data = DATA_PREP(checked_ch)
 
         if (params.precomputed_split) {
             // --precomputed_split: the given labelled splits fix the positives, so CLUSTERING/SPLIT_POSITIVES
             // never run; only their positives (and FASTA) are recovered, negatives are re-sampled below.
-            labelled = datasets_ch.flatMap { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis ->
-                [tuple(meta, "train", train_ppis), tuple(meta, "val", val_ppis), tuple(meta, "test", test_balanced_ppis)]
+            labelled = checked_ch.flatMap { meta, f ->
+                [tuple(meta, "train", f.train_ppis), tuple(meta, "val", f.val_ppis), tuple(meta, "test", f.test_balanced_ppis)]
             }
             pos = EXTRACT_POSITIVES(expandSeeds(labelled.combine(data.sequences, by: 0), ['split']))
             pos_by = pos.branch { meta, label, csv, fasta ->
@@ -198,18 +361,18 @@ workflow {
             pos_test_fasta  = pos_by.test.map  { meta, label, csv, fasta -> tuple(meta, fasta) }
             sorted_mqc      = channel.empty()  // no splitting ran, so no partitioning/redundancy charts
             nr_mqc          = channel.empty()
-            blast_ch        = datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, blast_results) }
+            blast_ch        = checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
         } else {
             if (params.split_only) {
                 // --split_only: partition/node_mapping are precomputed and required
-                // (validated in buildDatasetsChannel), so CLUSTERING (FETCH_DATA/
+                // (validated above), so CLUSTERING (FETCH_DATA/
                 // RUN_BLAST/MAKE_METIS/RUN_KAHIP) never needs to run at all.
-                partition_ch    = expandSeeds(datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, partition) }, ['split'])
-                node_mapping_ch = expandSeeds(datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, node_mapping) }, ['split'])
+                partition_ch    = expandSeeds(checked_ch.map { meta, f -> tuple(meta, f.partition) }, ['split'])
+                node_mapping_ch = expandSeeds(checked_ch.map { meta, f -> tuple(meta, f.node_mapping) }, ['split'])
             } else {
                 clustered = CLUSTERING(
                     data.sequences, data.lengths,
-                    datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, blast_results) }
+                    checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
                 )
                 partition_ch    = clustered.partition
                 node_mapping_ch = clustered.node_mapping
@@ -234,13 +397,15 @@ workflow {
         neg = SAMPLE_NEGATIVES(
             expandSeeds(pos_train_ppis, ['sampling']), expandSeeds(pos_val_ppis, ['sampling']), expandSeeds(pos_test_ppis, ['sampling']),
             expandSeeds(data.species, to_sampling), expandSeeds(data.go_annotations, to_sampling),
-            expandSeeds(datasets_ch.map { meta, ppis, sequences, go_annotations, species, blast_results, candidate_network, partition, node_mapping, train_ppis, val_ppis, test_balanced_ppis, test_realistic_ppis -> tuple(meta, candidate_network) }, to_sampling)
+            expandSeeds(candidate_network_ch, to_sampling),
+            expandSeeds(negsets_ch, to_sampling)
         )
 
         // --split_only stops here: SOLVE_ILP (via SPLIT_POSITIVES) + CDHIT2D +
         // REMOVE_REDUNDANT + SAMPLE_NEGATIVES_ILP have already produced and
         // published the four split files; TRAIN_BASELINE/QC add nothing this
         // mode asks for.
+        multiqc_report_ch = channel.empty()
         if (!params.split_only) {
             def all_levels  = ['split', 'sampling', 'training']
             def to_training = ['sampling', 'training']
@@ -260,7 +425,8 @@ workflow {
             )
 
             if (params.robustness_test) {
-                ROBUSTNESS(baseline.mqc)
+                robustness = ROBUSTNESS(baseline.metrics, mqc_order_ch)
+                multiqc_report_ch = robustness.multiqc_report
             } else {
                 blast_out = expandSeeds(blast_ch, all_levels)
 
@@ -270,12 +436,28 @@ workflow {
                     expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels)
                 )
 
-                QC(
-                    bias.mqc, blast_out,
+                qc = QC(
+                    bias.scatter, blast_out,
                     train_fasta, val_fasta, test_fasta,
-                    sorted_mqc, nr_mqc, neg.mqc, baseline.mqc
+                    sorted_mqc, nr_mqc, neg.mqc, baseline.mqc,
+                    mqc_order_ch
                 )
+                multiqc_report_ch = qc.multiqc_report
             }
         }
+        // Expanded like labelled, so the two join on meta.
+        sequences_ch        = expandSeeds(data.sequences, to_sampling)
+        labelled_ch         = neg.labelled
     }
+
+    emit:
+    // negset is a tuple field, not a meta key: join these on `by: [0, 1]`.
+    // Under --bias_only every channel is empty.
+    sequences        = sequences_ch       // tuple(meta, sequences.fasta)
+    labelled         = labelled_ch        // tuple(meta, negset, label, csv)
+    multiqc_report   = multiqc_report_ch  // path multiqc_report.html; empty under --split_only and --bias_only
+}
+
+workflow {
+    PPI_SPLITTING( buildDatasetsChannel() )
 }
