@@ -1,0 +1,2 @@
+id,train_ppis,val_ppis,test_balanced_ppis,test_realistic_ppis,species,blast_results,embedding_model
+bias_only,results/results_test_ddi/DDI_ILP_split/train_instances.csv,results/results_test_ddi/DDI_ILP_split/val_instances.csv,results/results_test_ddi/DDI_ILP_split/test_balanced_instances.csv,results/results_test_ddi/DDI_ILP_split/test_realistic_instances.csv,results/results_test_ddi/DDI_ILP_split/data/species.tsv,results/results_test_ddi/DDI_ILP_split/similarities/all_vs_all.tsv,results/results_test_ddi/_shared/embeddings/embeddings_none.npz
