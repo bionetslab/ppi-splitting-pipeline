@@ -80,6 +80,13 @@ def read_instances(path):
         return list(csv.DictReader(fh, delimiter="\t"))
 
 
+def write_instances(rows, path):
+    with open(path, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=INSTANCE_COLUMNS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def instances_by_family(rows):
     """Invert read_instances() output to {family: {instance_id}}."""
     members = {}

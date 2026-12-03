@@ -43,6 +43,7 @@ workflow DATA_PREP {
         shared_fetch.go_annotations.map { meta, f -> f }.first(),
         shared_fetch.species.map        { meta, f -> f }.first(),
         shared_lengths.map               { meta, f -> f }.first(),
+        channel.value([]),
     )
 
     sequences_ch      = precomputed_sequences.mix(subset_out.sequences)

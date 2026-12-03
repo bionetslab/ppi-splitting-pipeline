@@ -230,6 +230,8 @@ workflow PPI_SPLITTING {
         error("--precomputed_split can't be combined with --split_only or --bias_only.")
     }
 
+    def prep = params.ddi_mode ? ["sequences", "species", "domain_instances"] : ["sequences", "go_annotations", "species"]
+
     // Validate every caller's datasets here, never rewrite meta: it is the join key.
     checked_ch = datasets_ch.map { meta, f ->
         // Every mode except --bias_only/--precomputed_split reads the raw PPI CSV (DATA_PREP/
@@ -282,9 +284,7 @@ workflow PPI_SPLITTING {
         // split_only skips FETCH_DATA/CLUSTERING/TRAIN_BASELINE/QC entirely,
         // split/negative-sampling method choice is no longer per-dataset; it's always the ILP path.
         if (params.split_only) {
-            def required = params.ddi_mode
-                ? ["sequences", "species", "domain_instances", "partition", "node_mapping"]
-                : ["sequences", "go_annotations", "species", "partition", "node_mapping"]
+            def required = prep + ["partition", "node_mapping"]
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--split_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
