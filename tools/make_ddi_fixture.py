@@ -23,7 +23,7 @@ import urllib.request
 
 CLANS_URL = "https://ftp.ebi.ac.uk/pub/databases/Pfam/current_release/Pfam-A.clans.tsv.gz"
 
-# Neither a Pfam accession nor in Pfam-A.dead.
+# Missing from the Pfam regions table.
 MISSING_ACCESSION = "PF99999"
 
 
