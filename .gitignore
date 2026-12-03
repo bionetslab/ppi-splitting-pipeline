@@ -2,8 +2,6 @@
 .nextflow*
 work/
 results/
-# Default --interpro_cache for -profile test_ddi
-.pfam_cache/
 # `data/*`, not `data/`: git cannot re-include a file inside an excluded directory.
 data/*
 !data/test_ppis.csv
