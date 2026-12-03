@@ -136,16 +136,67 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pipeline
 
-      - name: Prepare local DDI references
-        run: pixi run -e test python tests/make_ddi_references.py .pfam_cache/pfam-ci
-
       - name: Check DDI selection helpers
         run: PYTHONPATH=bin pixi run -e test python tests/check_ddi_selection.py
 
       - name: Run DDI test profile
         run: >-
           pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
-          --pfam_release ci --pfam_regions .pfam_cache/pfam-ci/Pfam-A.regions.tsv.gz
+
+      - name: Check fetched domains
+        run: |
+          PYTHONPATH=bin pixi run -e test python - <<'PYTHON'
+          import csv
+          from collections import Counter
+          from pathlib import Path
+          from utils import read_fasta, read_instances
+
+          out = Path("results/results_test_ddi")
+          data = out / "_shared/data"
+          rows = read_instances(data / "instances.tsv")
+          sequences = read_fasta(data / "sequences.fasta")
+          assert sequences.keys() == {r["instance_id"] for r in rows}
+          slice_ids = [r["instance_id"] for r in rows if r["family"] == "PF07536"]
+          assert slice_ids == ["PF07536_SLICE_2_20"]
+          assert sequences[slice_ids[0]] == "ACDEFGHIKLMNPQRSTVW"
+          assert Counter(r["protein_id"] for r in rows if r["family"] == "PF16806") == {"REPEAT": 5, "SINGLE": 1}
+          assert {r["protein_id"] for r in rows if r["family"] == "PF27592"} == {f"TIER{i}" for i in range(25)}
+          with (data / "dropped_families.tsv").open() as f:
+              assert {r["family"]: r["reason"] for r in csv.DictReader(f, delimiter="\t")} == {
+                  "PF99999": "not_in_pfam", "PF29395": "no_eligible_instances"
+              }
+          assert not list(out.glob("*/data/go_annotations.tsv"))
+          PYTHON
+
+      - name: Check the parent cap with a nondefault pool factor
+        run: |
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          echo PF16806 > families.txt
+          pixi run --manifest-path "$GITHUB_WORKSPACE/pixi.toml" -e test python "$GITHUB_WORKSPACE/bin/fetch_domains.py" \
+            --families families.txt --examples-target 3 --pool-factor 2 --tiers human_reviewed \
+            --clans "$GITHUB_WORKSPACE/data/test_ddi_refs/Pfam-A.clans.tsv" --pfam-regions "$GITHUB_WORKSPACE/data/test_ddi_refs/Pfam-A.regions.tsv.gz" \
+            --uniprot-dat "$GITHUB_WORKSPACE/data/test_ddi_refs/uniprot_sprot.dat.gz"
+          test "$(grep -c PF16806_REPEAT sequences.fasta)" = 3
+          test "$(grep -c PF16806_SINGLE sequences.fasta)" = 1
+
+      - name: Check a family with one surviving instance
+        run: |
+          pixi run -e test bash -eu -o pipefail <<'SH'
+          data="$PWD/results/results_test_ddi/_shared/data"
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          printf 'protein1,protein2\nPF07536,PF16806\nPF07536,PF27592\n' > val.csv
+          head -1 val.csv > empty.csv
+          touch empty.fasta
+          awk '/^>/{keep = $0 == ">PF07536_SLICE_2_20" || $0 == ">PF16806_SINGLE_1_21"} keep' \
+            "$data/sequences.fasta" > surviving.fasta
+          python "$GITHUB_WORKSPACE/bin/remove_redundant.py" \
+            --ppis val.csv --train_ppis empty.csv --val_ppis val.csv --test_ppis empty.csv \
+            --train_fasta empty.fasta --val_fasta "$data/sequences.fasta" --test_fasta empty.fasta \
+            --sim_train_val surviving.fasta --sim_train_test empty.fasta --instances "$data/instances.tsv" --id survival
+          diff -u <(head -2 val.csv) <(tr -d '\r' < val_nr.csv)
+          SH
 
       - name: Check DDI outputs and split invariants
         run: |
@@ -193,6 +244,9 @@ jobs:
           --${{ matrix.mode }}
           --samplesheet assets/samplesheet_test_ddi_${{ matrix.mode }}.csv
           --outdir results/results_test_ddi_${{ matrix.mode }}
+
+      - name: Check precomputed DDI data
+        run: test -z "$(find results/results_test_ddi_${{ matrix.mode }} -name go_annotations.tsv -print)"
 
       - name: Check split-only invariants
         if: matrix.mode == 'split_only'
