@@ -137,7 +137,9 @@ jobs:
       - uses: ./.github/actions/setup-pipeline
 
       - name: Check DDI selection helpers
-        run: PYTHONPATH=bin pixi run -e test python tests/check_ddi_selection.py
+        env:
+          PYTHONPATH: bin
+        run: pixi run -e test python tests/check_ddi_examples.py
 
       - name: Run DDI test profile
         run: >-
@@ -264,15 +266,15 @@ jobs:
         run: |
           pixi run -e test python - <<'PY'
           from pathlib import Path
-          from tools.check_ddi_invariants import positive_pairs, read_rows
+          from tools.check_ddi_invariants import read_rows
 
           [row] = read_rows("assets/samplesheet_test_ddi_precomputed_split.csv")
           out = Path("results/results_test_ddi_precomputed_split") / row["id"]
           for split in ("train", "val", "test_balanced"):
-              expected = positive_pairs(read_rows(row[f"{split}_ppis"]))
-              actual = positive_pairs(read_rows(out / f"{split}_instances.csv"))
+              expected = [r for r in read_rows(row[f"{split}_ppis"]) if r["label"] == "1"]
+              actual = [r for r in read_rows(out / f"{split}_instances.csv") if r["label"] == "1"]
               assert expected, f"{split} has no input positives"
-              assert actual == expected, f"{split}: {len(actual ^ expected)} differing positive pairs"
+              assert actual == expected, f"{split}: positive instance rows changed"
           PY
 
       - name: Upload Nextflow log
