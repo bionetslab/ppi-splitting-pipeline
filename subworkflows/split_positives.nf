@@ -10,7 +10,6 @@ workflow SPLIT_POSITIVES {
     partition_ch     // tuple(meta, partition)
     node_mapping_ch  // tuple(meta, node_mapping)
     instances_ch     // tuple(meta, instances_or_[])
-    candidate_network_ch  // tuple(meta, candidate_network_or_[])
 
     main:
     joined = ppis_ch.join(sequences_ch).join(partition_ch).join(node_mapping_ch).join(instances_ch)
@@ -65,32 +64,10 @@ workflow SPLIT_POSITIVES {
 
     nr = REMOVE_REDUNDANT(nr_inputs)
 
-    fam_train   = nr.train_ppis.mix(random_out.train_ppis)
-    fam_val     = nr.val_ppis.mix(random_out.val_ppis)
-    fam_test    = nr.test_ppis.mix(random_out.test_ppis)
-
-    if (params.ddi_mode) {
-        sel = SELECT_DDI_EXAMPLES(
-            fam_train, fam_val, fam_test,
-            nr.train_fasta.mix(random_out.train_fasta),
-            nr.val_fasta.mix(random_out.val_fasta),
-            nr.test_fasta.mix(random_out.test_fasta),
-            instances_ch, candidate_network_ch, fam_train.map { meta, f -> tuple(meta, []) }
-        )
-        out_train_ppis = sel.train_ppis
-        out_val_ppis   = sel.val_ppis
-        out_test_ppis  = sel.test_ppis
-        sorted_mqc     = sorted_mqc.mix(sel.mqc)
-    } else {
-        out_train_ppis = fam_train
-        out_val_ppis   = fam_val
-        out_test_ppis  = fam_test
-    }
-
     emit:
-    train_ppis  = out_train_ppis
-    val_ppis    = out_val_ppis
-    test_ppis   = out_test_ppis
+    train_ppis  = nr.train_ppis.mix(random_out.train_ppis)
+    val_ppis    = nr.val_ppis.mix(random_out.val_ppis)
+    test_ppis   = nr.test_ppis.mix(random_out.test_ppis)
     train_fasta = nr.train_fasta.mix(random_out.train_fasta)
     val_fasta   = nr.val_fasta.mix(random_out.val_fasta)
     test_fasta  = nr.test_fasta.mix(random_out.test_fasta)

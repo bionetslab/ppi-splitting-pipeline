@@ -17,12 +17,15 @@ import sys
 from utils import expand_members, instances_by_family, read_fasta, read_instances, unordered, write_fasta, write_ppi_csv
 
 
-def extract(labelled_csv):
+def extract(labelled_csv, fixed_out=None):
     with open(labelled_csv) as fh:
-        rows = [r for r in csv.DictReader(fh) if r["label"].strip() == "1"]
+        reader = csv.DictReader(fh)
+        rows = [r for r in reader if r["label"].strip() == "1"]
     for r in rows:
         del r["label"]
         r["protein1"], r["protein2"] = r["protein1"].strip(), r["protein2"].strip()
+    if fixed_out:
+        write_ppi_csv(rows, fixed_out, [col for col in reader.fieldnames if col != "label"])
     return rows
 
 
@@ -47,12 +50,11 @@ def main():
     ap.add_argument("--fixed-out", help="DDI mode: CSV for the positive instance pairs")
     args = ap.parse_args()
 
-    rows = extract(args.labelled_csv)
-    if not rows:
+    rows = extract(args.labelled_csv, args.fixed_out)
+    if not rows and not args.instances:
         sys.exit(f"{args.labelled_csv}: no label == 1 rows")
     members = None
     if args.instances:
-        write_ppi_csv(rows, args.fixed_out)
         rows = family_rows(rows)
         members = instances_by_family(read_instances(args.instances))
     proteins = expand_members({p for r in rows for p in (r["protein1"], r["protein2"])}, members)

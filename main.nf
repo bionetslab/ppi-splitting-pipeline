@@ -48,8 +48,7 @@ include { samplesheetToList } from 'plugin/nf-schema'
 include { DATA_PREP }        from './subworkflows/data_prep'
 include { DATA_PREP_DDI }    from './subworkflows/data_prep_ddi'
 include { CLUSTERING }       from './subworkflows/clustering'
-include { SPLIT_POSITIVES }  from './subworkflows/split_positives'
-include { SELECT_DDI_EXAMPLES } from './subworkflows/split_positives'
+include { SPLIT_POSITIVES; SELECT_DDI_EXAMPLES } from './subworkflows/split_positives'
 include { EXTRACT_POSITIVES } from './processes/splitting'
 include { SAMPLE_NEGATIVES } from './subworkflows/sample_negatives'
 include { TRAIN_BASELINE }   from './subworkflows/train_baseline'
@@ -381,18 +380,6 @@ workflow PPI_SPLITTING {
             sorted_mqc      = channel.empty()  // no splitting ran, so no partitioning/redundancy charts
             nr_mqc          = channel.empty()
             blast_ch        = checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
-            if (params.ddi_mode) {
-                // The given instance pairs become each DDI's only candidates, so its positive examples are kept.
-                sel = SELECT_DDI_EXAMPLES(
-                    pos_train_ppis, pos_val_ppis, pos_test_ppis, pos_train_fasta, pos_val_fasta, pos_test_fasta,
-                    expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split']),
-                    pos.fixed.groupTuple(size: 3)
-                )
-                pos_train_ppis = sel.train_ppis
-                pos_val_ppis   = sel.val_ppis
-                pos_test_ppis  = sel.test_ppis
-                sorted_mqc     = sel.mqc
-            }
         } else {
             if (params.split_only) {
                 // --split_only: partition/node_mapping are precomputed and required
@@ -413,7 +400,7 @@ workflow PPI_SPLITTING {
             split = SPLIT_POSITIVES(
                 expandSeeds(ppis_ch, ['split']), expandSeeds(data.sequences, ['split']),
                 partition_ch, node_mapping_ch,
-                expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split'])
+                expandSeeds(data.instances, ['split'])
             )
             pos_train_ppis  = split.train_ppis
             pos_val_ppis    = split.val_ppis
@@ -424,6 +411,18 @@ workflow PPI_SPLITTING {
             sorted_mqc      = split.sorted_mqc
             nr_mqc          = split.nr_mqc
             blast_ch        = params.split_only ? channel.empty() : clustered.blast_out
+        }
+
+        if (params.ddi_mode) {
+            fixed_ch = params.precomputed_split ? pos.fixed.groupTuple(size: 3) : pos_train_ppis.map { meta, csv -> tuple(meta, []) }
+            sel = SELECT_DDI_EXAMPLES(
+                pos_train_ppis, pos_val_ppis, pos_test_ppis, pos_train_fasta, pos_val_fasta, pos_test_fasta,
+                expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split']), fixed_ch
+            )
+            pos_train_ppis = sel.train_ppis
+            pos_val_ppis   = sel.val_ppis
+            pos_test_ppis  = sel.test_ppis
+            sorted_mqc     = sorted_mqc.mix(sel.mqc)
         }
 
         def to_sampling = ['split', 'sampling']

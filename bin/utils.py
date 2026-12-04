@@ -60,9 +60,9 @@ def read_ppis(path):
     return rows
 
 
-def write_ppi_csv(rows, path):
+def write_ppi_csv(rows, path, empty_fields=("protein1", "protein2")):
     """Write PPI row dicts to CSV, preserving all columns from the input."""
-    fieldnames = list(rows[0].keys()) if rows else ["protein1", "protein2"]
+    fieldnames = list(rows[0].keys()) if rows else empty_fields
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
@@ -93,15 +93,6 @@ def unordered(a, b):
     return (min(a, b), max(a, b))
 
 
-def instance_pairs_by_family(path):
-    """Return {(family1, family2) sorted: [(instance1, instance2)]} from an instance-pair CSV."""
-    pairs = defaultdict(list)
-    for row in read_ppis(path):
-        f1, f2 = row["family1"], row["family2"]
-        pairs[unordered(f1, f2)].append((row["protein1"], row["protein2"]))
-    return pairs
-
-
 def instances_by_family(rows):
     """Invert read_instances() output to {family: {instance_id}}."""
     members = {}
@@ -129,39 +120,23 @@ def pair_candidates(fam1, fam2, members, available):
 
 
 def diverse_pick(pairs, k, parent_of, rng):
-    """Pick up to k pairs, preferring pairs whose parent proteins are least used so far.
-
-    Each pick takes the lowest (used[parent_a] + used[parent_b], shuffled index), kept in a lazy heap.
-    """
+    """Prefer the least-used parent proteins, breaking ties in shuffled order."""
     order = sorted(pairs)
     rng.shuffle(order)
-
-    touching = defaultdict(list)
-    for i, (a, b) in enumerate(order):
-        pa, pb = parent_of[a], parent_of[b]
-        touching[pa].append(i)
-        if pb != pa:
-            touching[pb].append(i)
-
-    score = [0] * len(order)
-    taken = [False] * len(order)
-    heap = [(0, i) for i in range(len(order))]  # already in heap order
+    heap = [(0, i) for i in range(len(order))]
     used, chosen = defaultdict(int), []
-    while len(chosen) < k and heap:
-        s, i = heapq.heappop(heap)
-        if taken[i] or s != score[i]:
-            continue
-        taken[i] = True
+    while heap and len(chosen) < k:
+        score, i = heapq.heappop(heap)
         a, b = order[i]
-        chosen.append(order[i])
-        # A pair whose instances share a parent uses that parent twice.
-        used[parent_of[a]] += 1
-        used[parent_of[b]] += 1
-        for p in {parent_of[a], parent_of[b]}:
-            for j in touching[p]:
-                if not taken[j]:
-                    score[j] = used[parent_of[order[j][0]]] + used[parent_of[order[j][1]]]
-                    heapq.heappush(heap, (score[j], j))
+        pa, pb = parent_of[a], parent_of[b]
+        current = used[pa] + used[pb]
+        # Counts only increase, so a stale score is a lower bound.
+        if current != score:
+            heapq.heappush(heap, (current, i))
+            continue
+        chosen.append((a, b))
+        used[pa] += 1
+        used[pb] += 1
     return chosen
 
 
@@ -203,6 +178,16 @@ def read_partition(path):
             if line:
                 partitions.append(int(line))
     return partitions
+
+
+def parse_kahip_partition(partition_path, node_mapping_path, instances=None):
+    """Map proteins to partitions, or families via their clans in DDI mode."""
+    nodes = read_node_mapping(node_mapping_path)
+    partitions = read_partition(partition_path)
+    by_node = {node: partitions[i - 1] for i, node in nodes.items() if i - 1 < len(partitions)}
+    if instances:
+        return {r["family"]: by_node[r["clan"]] for r in instances}
+    return by_node
 
 
 def read_labelled_csv(path):

@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
-"""
-DDI mode: turn family-pair DDIs into domain-instance-pair examples.
-
-Reads the three split CSVs (Pfam family pairs), the split FASTAs (domain instances),
-instances.tsv and optionally a candidate_network of negative family pairs. Picks up to
-N instance pairs per DDI and writes {split}_sel.csv, {split}_examples.csv,
-{split}_candidate_examples.csv and {split}_universe.txt, plus MultiQC tables.
-
-Key constraint: a parent protein is used by at most one split. Selection is solved as a
-lexicographic ILP per connected component of contested parents (keep every DDI, fill
-DDIs to N, maximise examples less a parent-reuse penalty, then candidate negatives);
-DDIs touching no contested parent are picked greedily, and components over the
-candidate cap or time budget fall back to a deterministic greedy. With --fixed-examples a
-DDI's candidates are exactly the given pairs, which are then all picked.
+"""Select up to N domain-instance examples per family pair across train, validation and test.
+Use the split FASTAs and instances.tsv to assign each parent protein to one split,
+except for the random baseline. Keep supplied positive examples under --fixed-examples.
+Write the retained family pairs, positive and candidate examples, parent universes and MultiQC tables.
 """
 
 import argparse
+import csv
 import math
 import os
 import random
+import shutil
 import statistics
 import sys
 import time
@@ -32,7 +24,6 @@ import scipy.sparse as sp
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from utils import (  # noqa: E402
     diverse_pick,
-    instance_pairs_by_family,
     instances_by_family,
     mqc_sample,
     pair_candidates,
@@ -46,7 +37,6 @@ from solve_ilp import _solver_options  # noqa: E402
 
 SPLITS = ["train", "val", "test"]
 SHORTLIST_FACTOR = 4  # candidate examples per requested example
-LAMBDA_DIVERSITY = 0.1  # Below 0.5 so parent diversity never costs an example.
 MAX_ILP_CANDIDATES = 200_000  # Per connected component.
 EXAMPLE_COLUMNS = ["protein1", "protein2", "family1", "family2"]
 
@@ -70,16 +60,12 @@ class Unit:
 # ---------------------------------------------------------------------------
 
 
-def build_units(kind, rows_by_split, members, split_ids, parent_of, shortlist_k, seed, fixed=None):
-    """Wrap each interaction row as a Unit, enumerating and shortlisting candidates (or taking `fixed`'s pairs)."""
+def build_units(kind, rows_by_split, members, split_ids, parent_of, shortlist_k, seed):
     units = []
     for split in SPLITS:
         for row in rows_by_split[split]:
             fam1, fam2 = row["protein1"], row["protein2"]
-            if fixed:
-                cands = fixed[split][unordered(fam1, fam2)]
-            else:
-                cands = pair_candidates(fam1, fam2, members, split_ids[split])
+            cands = pair_candidates(fam1, fam2, members, split_ids[split])
             n_raw = len(cands)
             if n_raw > shortlist_k:
                 # Seeded per unit, so the shortlist does not depend on processing order.
@@ -89,14 +75,28 @@ def build_units(kind, rows_by_split, members, split_ids, parent_of, shortlist_k,
     return units
 
 
+def fixed_positives(paths, rows_by_split, parent_of, n):
+    units, parent_splits = [], defaultdict(set)
+    for split, path in paths.items():
+        pairs = defaultdict(list)
+        with open(path) as fh:
+            for row in csv.DictReader(fh):
+                a, b = row["protein1"], row["protein2"]
+                pairs[unordered(row["family1"], row["family2"])].append((a, b))
+                parent_splits[parent_of[a]].add(split)
+                parent_splits[parent_of[b]].add(split)
+        for row in rows_by_split[split]:
+            f1, f2 = row["protein1"], row["protein2"]
+            picked = pairs[unordered(f1, f2)]
+            if len(picked) > n:
+                sys.exit(f"{path}: {f1}, {f2} exceeds --examples-target {n}.")
+            units.append(Unit(split, "pos", row, f1, f2, [], 0, picked))
+    return units, parent_splits
+
+
 # ---------------------------------------------------------------------------
 # The selection ILP
 # ---------------------------------------------------------------------------
-
-
-def _sum(var, idx):
-    """cp.sum over an index list, tolerating the empty list."""
-    return cp.sum(var[idx]) if idx else cp.Constant(0.0)
 
 
 _WARNED = set()
@@ -174,26 +174,8 @@ def _run_stage(problem, label, secs, ctx):
     return float(problem.value)
 
 
-def solve_selection(units, parent_of, contested, n, lam, max_sec, ctx):
-    """Choose <= n examples per unit, one split per parent protein. Fills Unit.picked.
-
-    Variables
-        y[e]   in {0,1}  candidate example e is selected
-        nz[d]  in {0,1}  unit d ends up with >= 1 example
-        r[d]   in {0,1}  unit d reaches the full n
-        c[p,s] in {0,1}  contested parent p is claimed by split s
-        o[d,p] >= 0      how often unit d reuses parent p beyond the first time
-
-    Constraints
-        (1) sum_{e in d} y[e] <= min(n, |C_d|)          per-unit cap (n is a cap, not a quota)
-        (2) sum_{e in d} y[e] >= nz[d]
-        (3) sum_{e in d} y[e] >= n * r[d]
-        (4) sum_s c[p,s] <= 1                           one split per parent protein
-        (5) y[e] <= c[parent(e), split(d(e))]           both parents, contested only
-        (6) o[d,p] >= (uses of p by d's selected examples) - 1
-
-    Returns False (units untouched) when a stage had no usable solution.
-    """
+def solve_selection(units, parent_of, contested, n, max_sec, ctx):
+    """Choose parent assignments by positive DDI coverage, full DDIs, positive examples, then candidate examples."""
     cand_index, unit_rows, unit_cols, caps = [], [], [], []
     for ui, u in enumerate(units):
         for pair in u.cands:
@@ -203,7 +185,6 @@ def solve_selection(units, parent_of, contested, n, lam, max_sec, ctx):
         caps.append(min(n, len(u.cands)))
     n_units, n_cand = len(units), len(cand_index)
 
-    # Claim variables only for contested parents; for the others constraint 5 is slack.
     claim_index = {}
     for ui, u in enumerate(units):
         for a, b in u.cands:
@@ -241,43 +222,17 @@ def solve_selection(units, parent_of, contested, n, lam, max_sec, ctx):
                 cl_idx.append(claim_index[(p, units[ui].split)])
     cons.append(y[e_idx] <= c[cl_idx])
 
-    # Diversity: one overflow variable per (unit, parent); coo_matrix sums duplicates, so a
-    # same-parent pair counts twice. Keys with a single candidate are always slack and dropped.
-    key_count = defaultdict(int)
-    for ui, (a, b) in cand_index:
-        for p in (parent_of[a], parent_of[b]):
-            key_count[(ui, p)] += 1
-    over_index, o_rows, o_cols = {}, [], []
-    for k, (ui, (a, b)) in enumerate(cand_index):
-        for p in (parent_of[a], parent_of[b]):
-            key = (ui, p)
-            if key_count[key] < 2:
-                continue
-            if key not in over_index:
-                over_index[key] = len(over_index)
-            o_rows.append(over_index[key])
-            o_cols.append(k)
-    o = None
-    if over_index:
-        o = cp.Variable(len(over_index), nonneg=True)
-        per_parent = sp.coo_matrix((np.ones(len(o_rows)), (o_rows, o_cols)), shape=(len(over_index), n_cand)).tocsr()
-        cons.append(per_parent @ y - 1.0 <= o)
-
     pos_u = [i for i, u in enumerate(units) if u.kind == "pos"]
     cand_u = [i for i, u in enumerate(units) if u.kind == "cand"]
     pos_y = [k for k, (ui, _) in enumerate(cand_index) if units[ui].kind == "pos"]
     cand_y = [k for k, (ui, _) in enumerate(cand_index) if units[ui].kind == "cand"]
-    pos_o = [idx for (ui, _), idx in over_index.items() if units[ui].kind == "pos"]
-    cand_o = [idx for (ui, _), idx in over_index.items() if units[ui].kind == "cand"]
-
-    # Lexicographic objective, one stage per level, so every coefficient stays 1 or lam.
     stages = []
     if pos_u:
-        stages.append(("keep every positive DDI", _sum(nz, pos_u), 0.15))
-        stages.append(("fill positives to N", _sum(r, pos_u), 0.35))
-        stages.append(("maximise positive examples", _sum(y, pos_y) - lam * _sum(o, pos_o), 0.25))
+        stages.append(("keep every positive DDI", cp.sum(nz[pos_u]), 0.15))
+        stages.append(("fill positives to N", cp.sum(r[pos_u]), 0.35))
+        stages.append(("maximise positive examples", cp.sum(y[pos_y]), 0.25))
     if cand_u:
-        stages.append(("expand candidate negatives", _sum(y, cand_y) - lam * _sum(o, cand_o), 0.25))
+        stages.append(("expand candidate negatives", cp.sum(y[cand_y]), 0.25))
 
     total_share = sum(s for _, _, s in stages)
     for label, expr, share in stages:
@@ -285,16 +240,12 @@ def solve_selection(units, parent_of, contested, n, lam, max_sec, ctx):
         value = _run_stage(cp.Problem(cp.Maximize(expr), cons), label, secs, ctx)
         if value is None:
             return False
-        # Freeze this level before optimising the next, with a relative tolerance.
-        cons = cons + [expr >= value - max(1e-4, 1e-6 * abs(value))]
+        cons.append(expr >= round(value))
 
-    y_val = np.asarray(y.value).ravel()
-    for k, (ui, pair) in enumerate(cand_index):
-        if y_val[k] > 0.5:
-            units[ui].picked.append(pair)
-    for ui, u in enumerate(units):
-        # Trim in case the solver returns 0.5+eps on more candidates than the cap.
-        u.picked = sorted(u.picked)[: caps[ui]]
+    claimed = {p: None for p, _ in claim_index}
+    claimed.update({p: split for (p, split), i in claim_index.items() if c.value[i] > 0.5})
+    for u in units:
+        pick_examples(u, parent_of, claimed, n, ctx.seed, "ilp")
     return True
 
 
@@ -338,6 +289,16 @@ def component_partition(units, parent_of, contested):
     return [[units[i] for i in idxs] for _, _, idxs in keyed]
 
 
+def pick_examples(u, parent_of, claimed, n, seed, tag):
+    usable = [
+        (a, b)
+        for a, b in u.cands
+        if claimed.get(parent_of[a], u.split) == u.split and claimed.get(parent_of[b], u.split) == u.split
+    ]
+    rng = random.Random(f"{seed}:{tag}:{u.kind}:{u.split}:{u.fam1}:{u.fam2}")
+    u.picked = sorted(diverse_pick(usable, n, parent_of, rng))
+
+
 def greedy_component(units, parent_of, contested, n, seed, tag):
     """Deterministic greedy fallback for one component; keeps one split per parent, loses optimality.
 
@@ -353,20 +314,14 @@ def greedy_component(units, parent_of, contested, n, seed, tag):
 
     claimed = {}
     for u in order:
-        usable = [
-            (a, b)
-            for a, b in u.cands
-            if claimed.get(parent_of[a], u.split) == u.split and claimed.get(parent_of[b], u.split) == u.split
-        ]
-        pick_rng = random.Random(f"{seed}:greedy:{u.kind}:{u.split}:{u.fam1}:{u.fam2}")
-        u.picked = sorted(diverse_pick(usable, min(n, len(usable)), parent_of, pick_rng))
+        pick_examples(u, parent_of, claimed, n, seed, "greedy")
         for a, b in u.picked:
             for p in (parent_of[a], parent_of[b]):
                 if p in contested:
                     claimed[p] = u.split
 
 
-def run_selection(units, parent_of, contested, n, lam, max_sec, max_cand, ctx):
+def run_selection(units, parent_of, contested, n, max_sec, max_cand, ctx):
     """Solve every component, falling back to the greedy over the candidate cap or time budget.
 
     The budget is shared in proportion to candidate count, recomputed after each component.
@@ -396,7 +351,7 @@ def run_selection(units, parent_of, contested, n, lam, max_sec, max_cand, ctx):
             reason = f"the {max_sec}s ILP budget ran out after {ci:,} of {len(comps):,} components"
         if kind is None:
             share = (max_sec - elapsed) * sizes[ci] / remaining_cand
-            if not solve_selection(comp, parent_of, contested, n, lam, share, ctx):
+            if not solve_selection(comp, parent_of, contested, n, share, ctx):
                 kind = "no solution"
                 reason = "the solver returned no usable solution"
         remaining_cand -= sizes[ci]
@@ -445,14 +400,9 @@ def example_rows(units):
 
 
 def write_examples(units, path):
-    """write_ppi_csv, but keep the DDI header for an empty split so it is not read as PPI mode."""
     rows = example_rows(units)
-    if rows:
-        write_ppi_csv(rows, path)
-        return len(rows)
-    with open(path, "w", newline="") as fh:
-        fh.write(",".join(EXAMPLE_COLUMNS) + "\n")
-    return 0
+    write_ppi_csv(rows, path, EXAMPLE_COLUMNS)
+    return len(rows)
 
 
 def write_ids(ids, path):
@@ -571,25 +521,19 @@ def main():
     split_ids = {s: set(read_fasta(p)) for s, p in fasta_paths.items()}
 
     shortlist_k = SHORTLIST_FACTOR * n
-    fixed = dict(zip(SPLITS, map(instance_pairs_by_family, args.fixed_examples))) if args.fixed_examples else None
-    if fixed:
-        # Each given pair is kept only if it fits the cap and the one-split-per-parent rule.
-        over = [k for f in fixed.values() for k, v in f.items() if len(v) > n]
-        if over:
-            sys.exit(
-                f"--fixed-examples: {len(over)} DDIs exceed --examples-target {n}, e.g. {over[0]}; use the earlier run's."
-            )
-        split_of = defaultdict(set)
-        for s, f in fixed.items():
-            for pair in (p for v in f.values() for p in v):
-                for i in pair:
-                    split_of[parent_of[i]].add(s)
-        shared = sorted(p for p, ss in split_of.items() if len(ss) > 1)
-        if shared and not args.allow_shared_parents:
-            sys.exit(
-                f"--fixed-examples: {len(shared)} parents are in several splits, e.g. {shared[0]}; use split_method=random."
-            )
-    units = build_units("pos", rows_by_split, members, split_ids, parent_of, shortlist_k, args.seed, fixed)
+    fixed_paths = dict(zip(SPLITS, args.fixed_examples or []))
+    units, fixed = [], []
+    splits_of = defaultdict(set)
+    if fixed_paths:
+        fixed, splits_of = fixed_positives(fixed_paths, rows_by_split, parent_of, n)
+        if not args.allow_shared_parents:
+            for p, splits in splits_of.items():
+                if len(splits) > 1:
+                    sys.exit(f"--fixed-examples: parent {p} occurs in multiple splits.")
+            for split, ids in split_ids.items():
+                split_ids[split] = {i for i in ids if parent_of[i] not in splits_of or split in splits_of[parent_of[i]]}
+    else:
+        units = build_units("pos", rows_by_split, members, split_ids, parent_of, shortlist_k, args.seed)
 
     cand_by_split = {s: [] for s in SPLITS}
     if args.candidate_network:
@@ -624,8 +568,6 @@ def main():
         )
         units += build_units("cand", cand_by_split, members, split_ids, parent_of, shortlist_k, args.seed)
 
-    # A parent is contested when it carries candidates in more than one split.
-    splits_of = defaultdict(set)
     for u in units:
         for a, b in u.cands:
             splits_of[parent_of[a]].add(u.split)
@@ -637,7 +579,7 @@ def main():
             file=sys.stderr,
         )
     print(
-        f"{len(units):,} units ({sum(1 for u in units if u.kind == 'pos'):,} positive); "
+        f"{len(units) + len(fixed):,} units ({len(fixed) + sum(u.kind == 'pos' for u in units):,} positive); "
         f"{len(splits_of):,} parent proteins in play, {len(contested):,} contested",
         file=sys.stderr,
     )
@@ -651,8 +593,7 @@ def main():
     print(f"  {len(free):,} decoupled (local greedy), {len(ilp_units):,} in the ILP", file=sys.stderr)
 
     for u in free:
-        rng = random.Random(f"{args.seed}:free:{u.kind}:{u.split}:{u.fam1}:{u.fam2}")
-        u.picked = sorted(diverse_pick(u.cands, min(n, len(u.cands)), parent_of, rng))
+        pick_examples(u, parent_of, {}, n, args.seed, "free")
 
     ilp = dict.fromkeys(
         ("units", "components", "largest_units", "largest_cands", "fallback", "fallback_units", "timeouts"), 0
@@ -666,7 +607,6 @@ def main():
             parent_of,
             contested,
             n,
-            LAMBDA_DIVERSITY,
             args.max_sec,
             MAX_ILP_CANDIDATES,
             ctx,
@@ -689,13 +629,18 @@ def main():
                 if p in contested:
                     universe[u.split].add(p)
 
+    units.extend(fixed)
     stats = {}
     for split in SPLITS:
         pos = [u for u in units if u.kind == "pos" and u.split == split]
         cand = [u for u in units if u.kind == "cand" and u.split == split]
         kept = [u for u in pos if u.picked]
         write_ppi_csv([u.row for u in kept], f"{split}_sel.csv")
-        n_examples = write_examples(kept, f"{split}_examples.csv")
+        if fixed_paths:
+            shutil.copyfile(fixed_paths[split], f"{split}_examples.csv")
+            n_examples = sum(len(u.picked) for u in kept)
+        else:
+            n_examples = write_examples(kept, f"{split}_examples.csv")
         n_cand_examples = write_examples([u for u in cand if u.picked], f"{split}_candidate_examples.csv")
         write_ids(universe[split], f"{split}_universe.txt")
         stats[split] = {
