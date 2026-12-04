@@ -40,6 +40,7 @@ params {
     ddi_mode: Boolean
     ddi_examples_target: Integer
     ddi_examples_pool_factor: Integer
+    ddi_select_max_sec: Integer
 }
 
 include { samplesheetToList } from 'plugin/nf-schema'
@@ -47,7 +48,7 @@ include { samplesheetToList } from 'plugin/nf-schema'
 include { DATA_PREP }        from './subworkflows/data_prep'
 include { DATA_PREP_DDI }    from './subworkflows/data_prep_ddi'
 include { CLUSTERING }       from './subworkflows/clustering'
-include { SPLIT_POSITIVES }  from './subworkflows/split_positives'
+include { SPLIT_POSITIVES; SELECT_DDI_EXAMPLES } from './subworkflows/split_positives'
 include { EXTRACT_POSITIVES } from './processes/splitting'
 include { SAMPLE_NEGATIVES } from './subworkflows/sample_negatives'
 include { TRAIN_BASELINE }   from './subworkflows/train_baseline'
@@ -200,7 +201,7 @@ def buildDatasetsChannel() {
             candidate_network: row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
             partition        : row.partition         ? file(row.partition,         checkIfExists: true) : [],
             node_mapping     : row.node_mapping      ? file(row.node_mapping,      checkIfExists: true) : [],
-            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced
+            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced (*_instances.csv in DDI mode)
             train_ppis         : row.train_ppis         ? file(row.train_ppis,         checkIfExists: true) : [],
             val_ppis           : row.val_ppis           ? file(row.val_ppis,           checkIfExists: true) : [],
             test_balanced_ppis : row.test_balanced_ppis ? file(row.test_balanced_ppis, checkIfExists: true) : [],
@@ -249,7 +250,10 @@ workflow PPI_SPLITTING {
         // SAMPLE_NEGATIVES/TRAIN_BASELINE entirely, so the splits, BLAST hits, GO/species tables, and embeddings
         // must all be supplied precomputed.
         if (params.bias_only) {
-            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "go_annotations", "species", "blast_results"]
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "species", "blast_results"]
+            if (!params.ddi_mode) {
+                required << "go_annotations"
+            }
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--bias_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
@@ -261,7 +265,7 @@ workflow PPI_SPLITTING {
         // precomputed_split skips CLUSTERING/SPLIT_POSITIVES: the positives come from the given labelled splits
         // (their negatives are discarded and re-sampled), BLAST hits and sequences/GO/species must be supplied.
         if (params.precomputed_split) {
-            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "sequences", "go_annotations", "species", "blast_results"]
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis"] + prep + ["blast_results"]
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--precomputed_split requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
@@ -299,7 +303,8 @@ workflow PPI_SPLITTING {
 
     ppis_ch = checked_ch.map { meta, f -> tuple(meta, f.ppis) }
 
-    // Gate the candidate network on ilp_candidates once, here.
+    // Gate the candidate network on ilp_candidates once, here, so SELECT_EXAMPLES and
+    // SAMPLE_NEGATIVES_ILP cannot disagree about whether it is in play.
     prepared_ch = checked_ch.map { meta, f ->
         def negsets = parseNegsets(meta, f.candidate_network)
         if (params.bias_only && negsets.size() != 1) {
@@ -339,6 +344,7 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
+            // [] under --ddi_mode, which has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
             checked_ch.map { meta, f -> tuple(meta, f.species) }
         )
@@ -348,6 +354,7 @@ workflow PPI_SPLITTING {
         sequences_ch        = channel.empty()
         labelled_ch         = channel.empty()
         multiqc_report_ch   = channel.empty()
+        labelled_inst_ch    = channel.empty()
         dropped_families_ch = channel.empty()
     } else {
         // Both emit the same channel names, so nothing downstream branches on DDI mode.
@@ -363,8 +370,8 @@ workflow PPI_SPLITTING {
             labelled = checked_ch.flatMap { meta, f ->
                 [tuple(meta, "train", f.train_ppis), tuple(meta, "val", f.val_ppis), tuple(meta, "test", f.test_balanced_ppis)]
             }
-            pos = EXTRACT_POSITIVES(expandSeeds(labelled.combine(data.sequences, by: 0), ['split']))
-            pos_by = pos.branch { meta, label, csv, fasta ->
+            pos = EXTRACT_POSITIVES(expandSeeds(labelled.combine(data.sequences, by: 0).combine(data.instances, by: 0), ['split']))
+            pos_by = pos.positives.branch { meta, label, csv, fasta ->
                 train: label == "train"
                 val:   label == "val"
                 test:  true
@@ -388,7 +395,8 @@ workflow PPI_SPLITTING {
             } else {
                 clustered = CLUSTERING(
                     data.sequences, data.lengths,
-                    checked_ch.map { meta, f -> tuple(meta, f.blast_results) }
+                    checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
+                    data.instances
                 )
                 partition_ch    = clustered.partition
                 node_mapping_ch = clustered.node_mapping
@@ -396,7 +404,8 @@ workflow PPI_SPLITTING {
 
             split = SPLIT_POSITIVES(
                 expandSeeds(ppis_ch, ['split']), expandSeeds(data.sequences, ['split']),
-                partition_ch, node_mapping_ch
+                partition_ch, node_mapping_ch,
+                expandSeeds(data.instances, ['split'])
             )
             pos_train_ppis  = split.train_ppis
             pos_val_ppis    = split.val_ppis
@@ -409,11 +418,28 @@ workflow PPI_SPLITTING {
             blast_ch        = params.split_only ? channel.empty() : clustered.blast_out
         }
 
+        if (params.ddi_mode) {
+            fixed_ch = params.precomputed_split ? pos.fixed.groupTuple(size: 3) : pos_train_ppis.map { meta, csv -> tuple(meta, []) }
+            sel = SELECT_DDI_EXAMPLES(
+                pos_train_ppis, pos_val_ppis, pos_test_ppis, pos_train_fasta, pos_val_fasta, pos_test_fasta,
+                expandSeeds(data.instances, ['split']), expandSeeds(candidate_network_ch, ['split']), fixed_ch
+            )
+            pos_train_ppis = sel.train_ppis
+            pos_val_ppis   = sel.val_ppis
+            pos_test_ppis  = sel.test_ppis
+            sorted_mqc     = sorted_mqc.mix(sel.mqc)
+            ddi_files_ch   = sel.ddi_files
+        } else {
+            ddi_files_ch = channel.empty()
+        }
+
         def to_sampling = ['split', 'sampling']
         neg = SAMPLE_NEGATIVES(
             expandSeeds(pos_train_ppis, ['sampling']), expandSeeds(pos_val_ppis, ['sampling']), expandSeeds(pos_test_ppis, ['sampling']),
             expandSeeds(data.species, to_sampling), expandSeeds(data.go_annotations, to_sampling),
             expandSeeds(candidate_network_ch, to_sampling),
+            // DDI mode only (empty in PPI mode)
+            expandSeeds(ddi_files_ch, ['sampling']), expandSeeds(data.instances, to_sampling),
             expandSeeds(negsets_ch, to_sampling)
         )
 
@@ -465,6 +491,7 @@ workflow PPI_SPLITTING {
         instances_ch        = expandSeeds(data.instances, to_sampling)
         sequences_ch        = expandSeeds(data.sequences, to_sampling)
         labelled_ch         = neg.labelled
+        labelled_inst_ch    = neg.labelled_inst
         dropped_families_ch = data.dropped_families
     }
 
@@ -474,6 +501,7 @@ workflow PPI_SPLITTING {
     instances        = instances_ch       // tuple(meta, instances.tsv); (meta, []) in PPI mode
     sequences        = sequences_ch       // tuple(meta, sequences.fasta)
     labelled         = labelled_ch        // tuple(meta, negset, label, csv) at family level
+    labelled_inst    = labelled_inst_ch   // same, at domain-instance level; empty in PPI mode
     multiqc_report   = multiqc_report_ch  // path multiqc_report.html; empty under --split_only and --bias_only
     dropped_families = dropped_families_ch  // tuple([id: "_shared"], tsv); at most one item, never join() it
 }
