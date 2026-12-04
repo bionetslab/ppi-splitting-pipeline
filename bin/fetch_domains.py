@@ -203,7 +203,7 @@ def main():
     parser.add_argument("--pfam-regions", help="local Pfam-A.regions.tsv.gz")
     parser.add_argument("--clans", help="local Pfam-A.clans.tsv(.gz)")
     parser.add_argument(
-        "--uniprot-dat", action="append", help="local UniProt flat file, repeatable (default Swiss-Prot download)"
+        "--uniprot-dat", nargs="+", help="local UniProt flat file(s), Swiss-Prot first (default Swiss-Prot download)"
     )
     args = parser.parse_args()
     if args.examples_target < 1 or args.pool_factor < 1:

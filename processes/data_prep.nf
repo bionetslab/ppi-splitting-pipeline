@@ -45,10 +45,7 @@ process FETCH_DOMAIN_META {
     script:
     def clans_arg   = clans      ? "--clans ${shellQuote(clans)}"           : ''
     def regions_arg = pfam_regions ? "--pfam-regions ${shellQuote(pfam_regions)}" : ''
-    // Order matters (first file wins on a duplicate accession). A single staged
-    // path arrives as a Path, not a list.
-    def dats        = uniprot_dats instanceof List ? uniprot_dats : (uniprot_dats ? [uniprot_dats] : [])
-    def dat_arg     = dats.collect { "--uniprot-dat ${shellQuote(it)}" }.join(' ')
+    def dat_arg = uniprot_dats ? "--uniprot-dat ${uniprot_dats}" : ''
     // params.instance_tiers may be a List (config) or a comma-separated String (CLI).
     def tiers       = params.instance_tiers instanceof List ? params.instance_tiers.join(',') : params.instance_tiers
     """
