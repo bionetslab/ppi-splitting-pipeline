@@ -40,7 +40,7 @@ for method in ("greedy", "SCIP"):
     if method == "greedy":
         greedy_component(units, parents, {"P"}, 1, 42, "component")
     else:
-        assert solve_selection(units, parents, {"P"}, 1, 0.1, 30, SolveContext(solver=method))
+        assert solve_selection(units, parents, {"P"}, 1, 30, SolveContext(solver=method))
     assert sorted(len(u.picked) for u in units) == [0, 1]
     claimed = [{parents[i] for pair in u.picked for i in pair} for u in units]
     assert claimed[0].isdisjoint(claimed[1])
