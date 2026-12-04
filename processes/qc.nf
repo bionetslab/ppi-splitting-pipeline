@@ -1,7 +1,7 @@
 // One task per (dataset, attribute, negative set).
 process BIAS_ANALYSIS {
-    // Per negative set: the filename carries no set name. --bias_only samples nothing, so no set folder.
-    publishDir(path: { "${params.outdir}/${meta.id}/bias" + (params.bias_only ? "" : "/${negset}") }, mode: 'copy')
+    // The bias table filenames carry no negative-set name.
+    publishDir(path: { "${params.outdir}/${meta.id}/bias/${negset}" }, mode: 'copy')
     tag "${meta.id}_${negset}_${attribute}"
     label 'error_retry'
 
@@ -14,6 +14,8 @@ process BIAS_ANALYSIS {
     tuple val(meta), val(negset), path("*_bias_mqc.tsv"), emit: mqc, optional: true
 
     script:
+    // go_annotations is [] under --bias_only --ddi_mode.
+    def go_arg = go_annotations ? "--go_annotations  ${go_annotations}" : ''
     """
     bias_analysis.py \\
         --attribute       ${attribute} \\
@@ -23,7 +25,7 @@ process BIAS_ANALYSIS {
         --test_realistic  ${test_realistic_csv} \\
         --blast           ${blast_tsv} \\
         --embeddings      ${embeddings} \\
-        --go_annotations  ${go_annotations} \\
+        ${go_arg} \\
         --species         ${species} \\
         --seed            ${params.bias_seed}
     """
