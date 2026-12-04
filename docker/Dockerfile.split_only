@@ -1,8 +1,8 @@
 # Smaller image for `--split_only` runs. It has no bin/, so it only works standalone:
 #   nextflow run main.nf --samplesheet s.csv --split_only \
 #       -with-docker ghcr.io/bionetslab/ppi-splitting-pipeline-split-only:latest
-# Covers GET_LENGTHS, SORT_PPIS, SOLVE_ILP, CDHIT2D,
-# REMOVE_REDUNDANT, SELECT_EXAMPLES, SAMPLE_NEGATIVES_ILP and SAMPLE_NEGATIVES_DEGREE.
+# Covers GET_LENGTHS, SORT_PPIS, SOLVE_ILP, CDHIT2D, REMOVE_REDUNDANT,
+# SAMPLE_NEGATIVES_ILP, SAMPLE_NEGATIVES_DEGREE and SELECT_EXAMPLES.
 
 # pixi.lock's split-only env is the only package source; do not add packages here.
 FROM ghcr.io/prefix-dev/pixi:0.67.1-bookworm-slim AS build

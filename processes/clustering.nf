@@ -26,8 +26,7 @@ process MAKE_METIS {
     tag "${meta.id}"
 
     input:
-    // instances must stay last: CLUSTERING appends it with a join().
-    tuple val(meta), path(blast_results), path(lengths), path(instances)
+    tuple val(meta), path(blast_results), path(lengths), path(instances)  // instances last; [] in PPI mode
 
     output:
     tuple val(meta), path("similarity.graph"), emit: graph

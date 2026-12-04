@@ -20,6 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from utils import (
+    fasta_ids,
     instances_by_family,
     mqc_category,
     read_fasta,
@@ -29,16 +30,6 @@ from utils import (
     write_fasta,
     write_ppi_csv,
 )
-
-
-def fasta_ids(path):
-    """Return set of protein IDs present in a FASTA file."""
-    ids = set()
-    with open(path) as fh:
-        for line in fh:
-            if line.startswith(">"):
-                ids.add(line[1:].rstrip().split()[0])
-    return ids
 
 
 def filter_ppis(rows, keep):

@@ -5,8 +5,7 @@ process SORT_PPIS {
     tag "${meta.id}: split seed ${meta.split_seed}"
 
     input:
-    // instances ([] in PPI mode) must stay last: the channel appends it with .join().
-    tuple val(meta), path(ppis), path(fasta), path(partition), path(node_mapping), path(instances)
+    tuple val(meta), path(ppis), path(fasta), path(partition), path(node_mapping), path(instances)  // instances last; [] in PPI mode
 
     output:
     tuple val(meta), path("train.csv"),   emit: train_ppis
@@ -97,7 +96,7 @@ process SOLVE_ILP {
     label 'gurobi'
 
     input:
-    tuple val(meta), path(ppis), path(fasta), path(partition), path(node_mapping), path(instances)  // instances last
+    tuple val(meta), path(ppis), path(fasta), path(partition), path(node_mapping), path(instances)  // instances last; [] in PPI mode
     path gurobi_license
 
     output:
@@ -183,7 +182,7 @@ process SELECT_EXAMPLES {
         ${fixed_arg} \\
         --examples-target   ${params.ddi_examples_target} \\
         --candidate-factor  ${meta.neg_ilp_pool_factor} \\
-        --max-sec              ${params.ddi_select_max_sec} \\
+        --max-sec           ${params.ddi_select_max_sec} \\
         --seed              ${meta.split_seed} \\
         --id                ${mqcRowLabel(meta)} \\
         ${params.ilp_solver ? "--solver ${params.ilp_solver}" : ""}
@@ -200,7 +199,7 @@ process REMOVE_REDUNDANT {
           path(train_fasta), path(val_fasta), path(test_fasta),
           path(sim_train_val,  stageAs: 'sim_train_val.out'),
           path(sim_train_test, stageAs: 'sim_train_test.out'),
-          path(instances)  // [] in PPI mode; last, matching the .join() order
+          path(instances)  // instances last; [] in PPI mode
 
     output:
     tuple val(meta), path("train_nr.csv"),   emit: train_ppis

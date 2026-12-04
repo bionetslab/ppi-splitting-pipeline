@@ -18,21 +18,13 @@ import numpy as np
 from utils import (
     expand_members,
     instances_by_family,
+    parse_kahip_partition,
     read_fasta,
     read_instances,
-    read_node_mapping,
-    read_partition,
     read_ppis,
     write_fasta,
     write_ppi_csv,
 )
-
-
-def parse_kahip_partition(partition_path, node_mapping_path):
-    """Return {protein_id: cluster_id} from a KaHIP partition + node mapping."""
-    node_to_prot = read_node_mapping(node_mapping_path)
-    partition_list = read_partition(partition_path)
-    return {node_to_prot[nid]: partition_list[nid - 1] for nid in node_to_prot if nid - 1 < len(partition_list)}
 
 
 def build_matrices(clusters_list, protein_to_cluster, ppi_rows):
@@ -233,11 +225,7 @@ def main():
     print(f"  {len(all_proteins):,} proteins with sequences", file=sys.stderr)
 
     print("Parsing KaHIP partition …", file=sys.stderr)
-    protein_to_cluster = parse_kahip_partition(args.partition, args.node_mapping)
-    # DDI mode: the partition is over clans; re-key it to families.
-    if inst_rows:
-        clan_to_cluster = protein_to_cluster
-        protein_to_cluster = {r["family"]: clan_to_cluster[r["clan"]] for r in inst_rows}
+    protein_to_cluster = parse_kahip_partition(args.partition, args.node_mapping, inst_rows)
     protein_to_cluster = {p: protein_to_cluster[p] for p in all_proteins if p in protein_to_cluster}
 
     clusters_list = sorted(set(protein_to_cluster.values()))

@@ -18,10 +18,9 @@ from utils import (
     expand_members,
     instances_by_family,
     mqc_category,
+    parse_kahip_partition,
     read_fasta,
     read_instances,
-    read_node_mapping,
-    read_partition,
     read_ppis,
     write_fasta,
     write_ppi_csv,
@@ -70,16 +69,7 @@ def main():
     inst_rows = read_instances(args.instances) if args.instances else None
     members = instances_by_family(inst_rows) if inst_rows else None
 
-    node_to_prot = read_node_mapping(args.node_mapping)
-    partition_list = read_partition(args.partition)
-
-    # node_id is 1-indexed; partition_list is 0-indexed
-    prot_to_part = {node_to_prot[nid]: partition_list[nid - 1] for nid in node_to_prot if nid - 1 < len(partition_list)}
-
-    # DDI mode: the partition is over clans; re-key it to families.
-    if inst_rows:
-        clan_to_part = prot_to_part
-        prot_to_part = {r["family"]: clan_to_part[r["clan"]] for r in inst_rows}
+    prot_to_part = parse_kahip_partition(args.partition, args.node_mapping, inst_rows)
 
     ppis = read_ppis(args.ppis)
     seqs = read_fasta(args.fasta)
