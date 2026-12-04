@@ -48,6 +48,7 @@ process SAMPLE_NEGATIVES_ILP {
     tuple val(meta), path("${label}*_mqc.tsv"),                                             emit: mqc
 
     script:
+    def go_arg   = go_annotations ? "--go-annotations ${go_annotations}" : ''
     def cand_arg = candidate_network ? "--candidate-network ${candidate_network}" : ''
     def lic_arg  = gurobi_license    ? "--gurobi-license ${gurobi_license}"        : ''
     """
@@ -60,7 +61,7 @@ process SAMPLE_NEGATIVES_ILP {
         --split-name         ${label} \\
         --neg-ratio          ${neg_ratio} \\
         --species            ${species} \\
-        --go-annotations     ${go_annotations} \\
+        ${go_arg} \\
         ${cand_arg} \\
         ${lic_arg} \\
         --lambda-degree      ${meta.neg_ilp_lambda_degree} \\
