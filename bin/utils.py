@@ -2,7 +2,9 @@
 """Shared I/O utilities for PPI pipeline scripts."""
 
 import csv
+import heapq
 import sys
+from collections import defaultdict
 
 import numpy as np
 
@@ -58,13 +60,98 @@ def read_ppis(path):
     return rows
 
 
-def write_ppi_csv(rows, path):
+def write_ppi_csv(rows, path, empty_fields=("protein1", "protein2")):
     """Write PPI row dicts to CSV, preserving all columns from the input."""
-    fieldnames = list(rows[0].keys()) if rows else ["protein1", "protein2"]
+    fieldnames = list(rows[0].keys()) if rows else empty_fields
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
+
+
+# ---------------------------------------------------------------------------
+# Domain instance table I/O (DDI mode)
+# ---------------------------------------------------------------------------
+
+INSTANCE_COLUMNS = ["instance_id", "family", "clan", "protein_id", "start", "end", "taxon_id", "source_db"]
+
+
+def read_instances(path):
+    """Return list of row dicts from an instances.tsv."""
+    with open(path) as fh:
+        return list(csv.DictReader(fh, delimiter="\t"))
+
+
+def write_instances(rows, path):
+    with open(path, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=INSTANCE_COLUMNS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def unordered(a, b):
+    return (min(a, b), max(a, b))
+
+
+def instances_by_family(rows):
+    """Invert read_instances() output to {family: {instance_id}}."""
+    members = {}
+    for row in rows:
+        members.setdefault(row["family"], set()).add(row["instance_id"])
+    return members
+
+
+def instance_parent(instance_id):
+    """Return the parent protein of an instance id ({family}_{protein}_{start}_{end})."""
+    return instance_id.rsplit("_", 3)[1]
+
+
+EMPTY = frozenset()
+
+
+def pair_candidates(fam1, fam2, members, available):
+    """Return every instance pair of (fam1, fam2) within `available`; self-interactions include (i, i)."""
+    # A family can be missing from instances.tsv (e.g. a dead Pfam accession).
+    la = sorted(members.get(fam1, EMPTY) & available)
+    if fam1 == fam2:
+        return [(a, b) for i, a in enumerate(la) for b in la[i:]]
+    lb = sorted(members.get(fam2, EMPTY) & available)
+    return [(a, b) for a in la for b in lb]
+
+
+def diverse_pick(pairs, k, parent_of, rng):
+    """Prefer the least-used parent proteins, breaking ties in shuffled order."""
+    order = sorted(pairs)
+    rng.shuffle(order)
+    heap = [(0, i) for i in range(len(order))]
+    used, chosen = defaultdict(int), []
+    while heap and len(chosen) < k:
+        score, i = heapq.heappop(heap)
+        a, b = order[i]
+        pa, pb = parent_of[a], parent_of[b]
+        current = used[pa] + used[pb]
+        # Counts only increase, so a stale score is a lower bound.
+        if current != score:
+            heapq.heappush(heap, (current, i))
+            continue
+        chosen.append((a, b))
+        used[pa] += 1
+        used[pb] += 1
+    return chosen
+
+
+def expand_members(groups, members):
+    """Return the union of the members of `groups`; identity when `members` is falsy (PPI mode)."""
+    if not members:
+        return set(groups)
+    return {m for g in groups for m in members.get(g, ())}
+
+
+def surviving_groups(ids, members):
+    """Return the groups with a member in `ids`; identity when `members` is falsy (PPI mode)."""
+    if not members:
+        return set(ids)
+    return {g for g, ms in members.items() if ms & ids}
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +180,16 @@ def read_partition(path):
     return partitions
 
 
+def parse_kahip_partition(partition_path, node_mapping_path, instances=None):
+    """Map proteins to partitions, or families via their clans in DDI mode."""
+    nodes = read_node_mapping(node_mapping_path)
+    partitions = read_partition(partition_path)
+    by_node = {node: partitions[i - 1] for i, node in nodes.items() if i - 1 < len(partitions)}
+    if instances:
+        return {r["family"]: by_node[r["clan"]] for r in instances}
+    return by_node
+
+
 def read_labelled_csv(path):
     """Return (pairs, labels) from a CSV with protein1, protein2, label columns."""
     pairs, labels = [], []
@@ -101,6 +198,23 @@ def read_labelled_csv(path):
             pairs.append((row["protein1"].strip(), row["protein2"].strip()))
             labels.append(int(row["label"]))
     return pairs, np.array(labels)
+
+
+def read_family_pairs(path):
+    """Return the sorted (family1, family2) pair per row, or None if the CSV has no family columns.
+
+    Rows are in file order, so they line up with read_labelled_csv().
+    """
+    with open(path) as fh:
+        reader = csv.DictReader(fh)
+        cols = reader.fieldnames or []
+        if "family1" not in cols or "family2" not in cols:
+            return None
+        pairs = []
+        for row in reader:
+            f1, f2 = row["family1"].strip(), row["family2"].strip()
+            pairs.append(unordered(f1, f2))
+    return pairs
 
 
 # ---------------------------------------------------------------------------

@@ -128,6 +128,9 @@ def config_from_args(args: argparse.Namespace) -> SamplingConfig:
         verbose=args.verbose,
     )
     _validate_config(cfg)
+    # DDI mode has no GO annotations, so skip the Jaccard term.
+    if not args.go_annotations:
+        cfg.lambda_jaccard = 0
     return cfg
 
 
@@ -571,7 +574,9 @@ def _subsample_candidate_pairs(
         is_self = np.isin(keys, self_keys, assume_unique=True)
         non_self_keys = keys[~is_self]
         n_non_self_target = max(n_target - int(is_self.sum()), 0)
-        keep = rng.choice(non_self_keys, size=min(n_non_self_target, len(non_self_keys)), replace=False)  # not a sorted slice, see _fill_stratum
+        keep = rng.choice(
+            non_self_keys, size=min(n_non_self_target, len(non_self_keys)), replace=False
+        )  # not a sorted slice, see _fill_stratum
         keys = np.sort(np.concatenate([keys[is_self], keep]))
 
     i_idx, j_idx = keys // n_proteins, keys % n_proteins
