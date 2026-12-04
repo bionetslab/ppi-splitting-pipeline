@@ -2,8 +2,8 @@
 """Generate data/test_ddis.csv, the DDI smoke-test input (-profile test_ddi).
 
 Picks real Pfam families from Pfam's clan table:
-  * --clanned-clans clans contributing --per-clan families each, evenly spaced down the size ranking;
-  * --unclanned families with no clan (each its own singleton clan);
+  * 20 clans contributing 4 families each, evenly spaced down the size ranking;
+  * 12 families with no clan (each its own singleton clan);
   * one nonexistent accession, to exercise the missing-family report.
 Pairs are a mix of self, same-clan and random cross-family DDIs.
 
@@ -76,7 +76,7 @@ def pick_families(clanned, unclanned, n_clans, per_clan, n_unclanned):
     return families, clan_of
 
 
-def build_ddis(rng, families, clan_of, n_ddis, frac_same_clan, frac_self, include_missing):
+def build_ddis(rng, families, clan_of, n_ddis, frac_same_clan, frac_self):
     """Return sorted, deduplicated (family1, family2) pairs."""
     by_clan = {}
     for family in families:
@@ -101,8 +101,7 @@ def build_ddis(rng, families, clan_of, n_ddis, frac_same_clan, frac_self, includ
         seen.add(key)
         pairs.append(key)
 
-    if include_missing:
-        pairs.append(tuple(sorted((MISSING_ACCESSION, families[0]))))
+    pairs.append(tuple(sorted((MISSING_ACCESSION, families[0]))))
     return sorted(pairs)
 
 
@@ -110,27 +109,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="data/test_ddis.csv")
     ap.add_argument("--clans", help="local Pfam-A.clans.tsv(.gz); downloaded when omitted")
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--clanned-clans", type=int, default=20, help="clans contributing families (default 20)")
-    ap.add_argument("--per-clan", type=int, default=4, help="families taken from each clan (default 4)")
-    ap.add_argument("--unclanned", type=int, default=12, help="unclanned families, i.e. singleton clans")
-    ap.add_argument("--ddis", type=int, default=250)
-    ap.add_argument("--same-clan-fraction", type=float, default=0.45)
-    ap.add_argument("--self-fraction", type=float, default=0.06)
-    ap.add_argument("--no-missing", action="store_true", help="omit the nonexistent-accession DDI")
     args = ap.parse_args()
 
     clanned, unclanned = load_clans(args.clans)
-    families, clan_of = pick_families(clanned, unclanned, args.clanned_clans, args.per_clan, args.unclanned)
-    ddis = build_ddis(
-        random.Random(args.seed),
-        families,
-        clan_of,
-        args.ddis,
-        args.same_clan_fraction,
-        args.self_fraction,
-        not args.no_missing,
-    )
+    families, clan_of = pick_families(clanned, unclanned, n_clans=20, per_clan=4, n_unclanned=12)
+    ddis = build_ddis(random.Random(42), families, clan_of, n_ddis=250, frac_same_clan=0.45, frac_self=0.06)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", newline="") as fh:
@@ -141,13 +124,12 @@ def main():
 
     same_clan = sum(1 for a, b in ddis if a != b and clan_of.get(a) and clan_of.get(a) == clan_of.get(b))
     print(
-        f"{len(families)} families over {len(set(clan_of.values()))} clans "
-        f"({args.unclanned} unclanned, i.e. singleton clans)",
+        f"{len(families)} families over {len(set(clan_of.values()))} clans " "(12 unclanned, i.e. singleton clans)",
         file=sys.stderr,
     )
     print(
         f"{len(ddis)} DDIs: {same_clan} same-clan, {sum(1 for a, b in ddis if a == b)} self, "
-        f"{0 if args.no_missing else 1} with a nonexistent family",
+        "1 with a nonexistent family",
         file=sys.stderr,
     )
     print(f"Written {args.out}", file=sys.stderr)
