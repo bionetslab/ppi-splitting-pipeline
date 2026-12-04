@@ -19,7 +19,16 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import mqc_category, read_fasta, read_ppis, write_fasta, write_ppi_csv
+from utils import (
+    instances_by_family,
+    mqc_category,
+    read_fasta,
+    read_instances,
+    read_ppis,
+    surviving_groups,
+    write_fasta,
+    write_ppi_csv,
+)
 
 
 def fasta_ids(path):
@@ -82,9 +91,14 @@ def main():
     ap.add_argument("--sim_train_val", required=True)
     ap.add_argument("--sim_train_test", required=True)
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
+    ap.add_argument(
+        "--instances",
+        help="instances.tsv (DDI mode only): a family survives while any of its instances does",
+    )
     args = ap.parse_args()
 
     n_input = len(read_ppis(args.ppis))
+    members = instances_by_family(read_instances(args.instances)) if args.instances else None
 
     train_seqs = read_fasta(args.train_fasta)
     val_seqs = read_fasta(args.val_fasta)
@@ -98,13 +112,18 @@ def main():
     val_keep = fasta_ids(args.sim_train_val)
     test_keep = fasta_ids(args.sim_train_test)
 
+    # CSVs are keyed by node (protein / family), FASTAs by sequence id (protein / instance).
+    # train is the CD-HIT reference and loses nothing.
     train_prot_nr = set(train_seqs)
     val_prot_nr = set(val_seqs) & val_keep
     test_prot_nr = set(test_seqs) & test_keep
+    train_node_nr = surviving_groups(train_prot_nr, members)
+    val_node_nr = surviving_groups(val_prot_nr, members)
+    test_node_nr = surviving_groups(test_prot_nr, members)
 
-    train_ppis_nr = filter_ppis(train_ppis, train_prot_nr)
-    val_ppis_nr = filter_ppis(val_ppis, val_prot_nr)
-    test_ppis_nr = filter_ppis(test_ppis, test_prot_nr)
+    train_ppis_nr = filter_ppis(train_ppis, train_node_nr)
+    val_ppis_nr = filter_ppis(val_ppis, val_node_nr)
+    test_ppis_nr = filter_ppis(test_ppis, test_node_nr)
 
     write_ppi_csv(train_ppis_nr, "train_nr.csv")
     write_ppi_csv(val_ppis_nr, "val_nr.csv")

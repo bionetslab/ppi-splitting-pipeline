@@ -48,6 +48,7 @@ process SAMPLE_NEGATIVES_ILP {
     tuple val(meta), path("${label}*_mqc.tsv"),                                             emit: mqc
 
     script:
+    def go_arg   = go_annotations ? "--go-annotations ${go_annotations}" : ''
     def cand_arg = candidate_network ? "--candidate-network ${candidate_network}" : ''
     def lic_arg  = gurobi_license    ? "--gurobi-license ${gurobi_license}"        : ''
     """
@@ -60,7 +61,7 @@ process SAMPLE_NEGATIVES_ILP {
         --split-name         ${label} \\
         --neg-ratio          ${neg_ratio} \\
         --species            ${species} \\
-        --go-annotations     ${go_annotations} \\
+        ${go_arg} \\
         ${cand_arg} \\
         ${lic_arg} \\
         --lambda-degree      ${meta.neg_ilp_lambda_degree} \\
@@ -76,6 +77,43 @@ process SAMPLE_NEGATIVES_ILP {
         --residuals-out      ${label}_residuals_mqc.tsv \\
         --max-candidates     \$max_candidates \\
         --verbose \\
+        --id                 ${mqcLabel(meta, negset)}
+    """
+}
+
+// DDI mode only: turns the labelled family pairs into domain-instance pairs --
+// positives from SELECT_EXAMPLES' examples, negatives drawn from the split's universe.
+process EXPAND_NEGATIVES {
+    publishDir(path: { params.robustness_test ? "${params.outdir}/${meta.id}/robustness/split${meta.split_seed}/sampling${meta.sampling_seed}" : "${params.outdir}/${meta.id}" }, mode: 'copy', saveAs: { f -> f.endsWith('_mqc.tsv') ? null : f })
+    tag "${meta.id}${nsuffix}_${label}: seeds ${meta.split_seed}/${meta.sampling_seed}"
+    label 'error_retry'
+
+    input:
+    // split is the SELECT_EXAMPLES split ("test" for both test labels). labelled
+    // is staged under a fixed name -- see SAMPLE_NEGATIVES_DEGREE.
+    tuple val(meta), val(split), val(negset), val(label), val(nsuffix),
+          path(labelled, stageAs: 'labelled_in.csv'),
+          path(examples), path(candidate_examples), path(universe), path(reserve), path(fasta),
+          path(instances)
+
+    output:
+    tuple val(meta), val(negset), val(label), val(nsuffix), path("${label}${nsuffix}_instances.csv"), emit: labelled
+    tuple val(meta), path("${label}*_mqc.tsv"),                                                       emit: mqc
+
+    script:
+    """
+    expand_negatives.py \\
+        --labelled           ${labelled} \\
+        --examples           ${examples} \\
+        --candidate-examples ${candidate_examples} \\
+        --universe           ${universe} \\
+        --reserve            ${reserve} \\
+        --instances          ${instances} \\
+        --fasta              ${fasta} \\
+        --output             ${label}${nsuffix}_instances.csv \\
+        --split-name         ${label} \\
+        --examples-target    ${params.ddi_examples_target} \\
+        --seed               ${meta.sampling_seed} \\
         --id                 ${mqcLabel(meta, negset)}
     """
 }

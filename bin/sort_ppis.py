@@ -14,7 +14,17 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import mqc_category, read_fasta, read_node_mapping, read_partition, read_ppis, write_fasta, write_ppi_csv
+from utils import (
+    expand_members,
+    instances_by_family,
+    mqc_category,
+    parse_kahip_partition,
+    read_fasta,
+    read_instances,
+    read_ppis,
+    write_fasta,
+    write_ppi_csv,
+)
 
 
 def write_mqc(split_results, id_, n_ppis_discarded):
@@ -50,13 +60,16 @@ def main():
     ap.add_argument("--partition", required=True)
     ap.add_argument("--fasta", required=True)
     ap.add_argument("--node_mapping", required=True)
+    ap.add_argument(
+        "--instances",
+        help="instances.tsv (DDI mode only): maps families to clans and domain instances",
+    )
     args = ap.parse_args()
 
-    node_to_prot = read_node_mapping(args.node_mapping)
-    partition_list = read_partition(args.partition)
+    inst_rows = read_instances(args.instances) if args.instances else None
+    members = instances_by_family(inst_rows) if inst_rows else None
 
-    # node_id is 1-indexed; partition_list is 0-indexed
-    prot_to_part = {node_to_prot[nid]: partition_list[nid - 1] for nid in node_to_prot if nid - 1 < len(partition_list)}
+    prot_to_part = parse_kahip_partition(args.partition, args.node_mapping, inst_rows)
 
     ppis = read_ppis(args.ppis)
     seqs = read_fasta(args.fasta)
@@ -85,7 +98,7 @@ def main():
         rows = part_ppis[part] if part is not None else []
         proteins = {p for row in rows for p in (row["protein1"], row["protein2"])}
         write_ppi_csv(rows, f"{name}.csv")
-        write_fasta(seqs, proteins, f"{name}.fasta")
+        write_fasta(seqs, expand_members(proteins, members), f"{name}.fasta")
         print(f"{name}: {len(rows)} PPIs, {len(proteins)} proteins", file=sys.stderr)
         split_results.append({"name": name, "n_ppis": len(rows), "n_proteins": len(proteins)})
 
