@@ -22,7 +22,7 @@ import scipy.sparse as sp
 import cvxpy as cp
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import mqc_sample, read_ppis, write_neg_mqc  # noqa: E402
+from utils import mqc_sample, read_ppis, sorted_pair, write_neg_mqc  # noqa: E402
 
 # Hard per-protein cap on negative degree (see build_problem): mx_p <= neg_ratio * (1 + MAX_DEGREE_SLACK) * d_plus_p
 # so that individual proteins don't absorb all the --lambda-degree penalty
@@ -150,7 +150,7 @@ def pos_pairs_from_rows(rows, protein_to_idx) -> np.ndarray:
     if not rows:
         return np.zeros((0, 2), dtype=np.int64)
     pairs = [(protein_to_idx[r["protein1"]], protein_to_idx[r["protein2"]]) for r in rows]
-    return np.array([(min(i, j), max(i, j)) for i, j in pairs], dtype=np.int64)
+    return np.array([sorted_pair(i, j) for i, j in pairs], dtype=np.int64)
 
 
 def load_species(path, protein_to_idx) -> np.ndarray:
@@ -198,7 +198,7 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
             if p1 not in protein_to_idx or p2 not in protein_to_idx:
                 continue
             i, j = protein_to_idx[p1], protein_to_idx[p2]
-            i, j = (min(i, j), max(i, j))
+            i, j = sorted_pair(i, j)
             if (i, j) in pos_pairs_set:
                 continue
             pairs.add((i, j))

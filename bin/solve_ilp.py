@@ -22,6 +22,7 @@ from utils import (
     read_fasta,
     read_instances,
     read_ppis,
+    sorted_pair,
     write_fasta,
     write_ppi_csv,
 )
@@ -53,7 +54,7 @@ def build_matrices(clusters_list, protein_to_cluster, ppi_rows):
         if i == j:
             intra_ppi[i] += 1
         else:
-            cross_ppi[min(i, j), max(i, j)] += 1
+            cross_ppi[sorted_pair(i, j)] += 1
 
     return cross_ppi, intra_ppi
 

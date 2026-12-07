@@ -62,7 +62,7 @@ def read_ppis(path):
             row["protein1"] = row["protein1"].strip()
             row["protein2"] = row["protein2"].strip()
             p1, p2 = row["protein1"], row["protein2"]
-            key = (min(p1, p2), max(p1, p2))
+            key = sorted_pair(p1, p2)
             if key not in seen:
                 seen.add(key)
                 rows.append(row)

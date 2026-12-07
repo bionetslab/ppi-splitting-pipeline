@@ -21,7 +21,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from utils import read_instances
+from utils import read_instances, sorted_pair
 
 WEIGHT_SCALE = 1000  # float → int conversion factor
 
@@ -63,7 +63,7 @@ def parse_blast(path, lengths, edge_weight, groups=None):
                 weight = bitscore / min(lengths[q], lengths[s])
             else:
                 weight = bitscore
-            key = (min(node_q, node_s), max(node_q, node_s))
+            key = sorted_pair(node_q, node_s)
             if weight > edges.get(key, -1):
                 edges[key] = weight
     return edges
