@@ -144,10 +144,9 @@ def _run_stage(problem, label, secs, ctx):
     try:
         problem.solve(**kwargs)
     except cp.error.SolverError as exc:
-        # e.g. a time limit hit before the first incumbent: fall back to the greedy.
+        # e.g. a time limit hit before the first incumbent.
         _warn_once(
-            f"Warning: stage '{label}' raised {type(exc).__name__} ({exc}) at a {secs:.0f}s limit; that "
-            f"component falls back to the greedy.",
+            f"Warning: stage '{label}' raised {type(exc).__name__} ({exc}) at a {secs:.0f}s limit.",
             key=f"solvererror:{label}",
         )
         return None
@@ -155,7 +154,7 @@ def _run_stage(problem, label, secs, ctx):
     if problem.status not in cp.settings.SOLUTION_PRESENT:
         _warn_once(
             f"Warning: stage '{label}' returned status {problem.status} with no usable solution at a "
-            f"{secs:.0f}s limit; that component falls back to the greedy.",
+            f"{secs:.0f}s limit.",
             key=f"nosolution:{label}",
         )
         return None
@@ -227,15 +226,20 @@ def solve_selection(units, parent_of, contested, n, max_sec, ctx):
         stages.append(("expand candidate negatives", cp.sum(y[cand_y]), 0.25))
 
     total_share = sum(s for _, _, s in stages)
+    claims = None
     for label, expr, share in stages:
         secs = max(1.0, max_sec * share / total_share)
         value = _run_stage(cp.Problem(cp.Maximize(expr), cons), label, secs, ctx)
         if value is None:
-            return False
+            break
+        # A failed solve may clear c.value, so keep the last solved stage's claims.
+        claims = c.value.copy()
         cons.append(expr >= round(value))
+    if claims is None:
+        return False
 
     claimed = {p: None for p, _ in claim_index}
-    claimed.update({p: split for (p, split), i in claim_index.items() if c.value[i] > 0.5})
+    claimed.update({p: split for (p, split), i in claim_index.items() if claims[i] > 0.5})
     for u in units:
         pick_examples(u, parent_of, claimed, n, ctx.seed, "ilp")
     return True
