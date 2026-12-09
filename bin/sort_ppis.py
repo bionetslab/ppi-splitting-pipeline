@@ -14,14 +14,24 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import mqc_category, read_fasta, read_node_mapping, read_partition, read_ppis, write_fasta, write_ppi_csv
+from utils import (
+    expand_members,
+    instances_by_family,
+    mqc_category,
+    parse_kahip_partition,
+    read_fasta,
+    read_instances,
+    read_ppis,
+    write_fasta,
+    write_ppi_csv,
+)
 
 
-def write_mqc(split_results, id_, n_ppis_discarded):
+def write_mqc(split_results, id_, n_ppis_discarded, n_no_sequence):
     """Write the PPI-Partitioning-bar MultiQC contribution for a dataset whose
     split assignment is NOT followed by CD-HIT redundancy removal -- i.e.
     only ever called from sort_ppis_random.py (split_method=random), where
-    n_ppis_discarded is trivially 0 (random never discards a PPI). For
+    n_ppis_discarded is trivially 0 (random splitting itself never discards a PPI). For
     kahip/ilp, REMOVE_REDUNDANT is the sole contributor to this same
     per-dataset "split_bar_{id_}" id instead, since it alone knows the
     post-CD-HIT counts needed for the "Discarded (CD-HIT-2D)" series."""
@@ -31,17 +41,17 @@ def write_mqc(split_results, id_, n_ppis_discarded):
             f"# section_name: 'PPI Partitioning: {id_}'\n"
             "# description: 'PPI counts per split. The discarded bar is coloured by why "
             "a PPI never made it into a split: cross-partition (KaHIP/ILP) or removed by "
-            "CD-HIT-2D redundancy filtering.'\n"
+            "CD-HIT-2D redundancy filtering, or dropped because a node has no sequence.'\n"
             "# plot_type: 'bargraph'\n"
             "# pconfig:\n"
             f"#     id: 'split_bar_plot_{id_}'\n"
             f"#     title: 'PPI Partitioning: edges per split ({id_})'\n"
             "#     ylab: '# PPIs'\n"
-            "Sample\tKept\tDiscarded (KaHIP/ILP)\tDiscarded (CD-HIT-2D)\n"
+            "Sample\tKept\tDiscarded (KaHIP/ILP)\tDiscarded (CD-HIT-2D)\tDropped (no sequence)\n"
         )
         for r in split_results:
-            fh.write(f"{mqc_category(r['name'])}\t{r['n_ppis']}\t0\t0\n")
-        fh.write(f"{mqc_category('discarded')}\t0\t{n_ppis_discarded}\t0\n")
+            fh.write(f"{mqc_category(r['name'])}\t{r['n_ppis']}\t0\t0\t0\n")
+        fh.write(f"{mqc_category('discarded')}\t0\t{n_ppis_discarded}\t0\t{n_no_sequence}\n")
 
 
 def main():
@@ -50,13 +60,16 @@ def main():
     ap.add_argument("--partition", required=True)
     ap.add_argument("--fasta", required=True)
     ap.add_argument("--node_mapping", required=True)
+    ap.add_argument(
+        "--instances",
+        help="instances.tsv (DDI mode only): maps families to clans and domain instances",
+    )
     args = ap.parse_args()
 
-    node_to_prot = read_node_mapping(args.node_mapping)
-    partition_list = read_partition(args.partition)
+    inst_rows = read_instances(args.instances) if args.instances else None
+    members = instances_by_family(inst_rows) if inst_rows else None
 
-    # node_id is 1-indexed; partition_list is 0-indexed
-    prot_to_part = {node_to_prot[nid]: partition_list[nid - 1] for nid in node_to_prot if nid - 1 < len(partition_list)}
+    prot_to_part = parse_kahip_partition(args.partition, args.node_mapping, inst_rows)
 
     ppis = read_ppis(args.ppis)
     seqs = read_fasta(args.fasta)
@@ -85,7 +98,7 @@ def main():
         rows = part_ppis[part] if part is not None else []
         proteins = {p for row in rows for p in (row["protein1"], row["protein2"])}
         write_ppi_csv(rows, f"{name}.csv")
-        write_fasta(seqs, proteins, f"{name}.fasta")
+        write_fasta(seqs, expand_members(proteins, members), f"{name}.fasta")
         print(f"{name}: {len(rows)} PPIs, {len(proteins)} proteins", file=sys.stderr)
         split_results.append({"name": name, "n_ppis": len(rows), "n_proteins": len(proteins)})
 
