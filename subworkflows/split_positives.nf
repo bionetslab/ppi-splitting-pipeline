@@ -9,12 +9,13 @@ workflow SPLIT_POSITIVES {
     sequences_ch     // tuple(meta, fasta)
     partition_ch     // tuple(meta, partition)
     node_mapping_ch  // tuple(meta, node_mapping)
+    instances_ch     // tuple(meta, instances_or_[])
 
     main:
-    joined = ppis_ch.join(sequences_ch).join(partition_ch).join(node_mapping_ch)
-    // tuple(meta, ppis, fasta, partition, node_mapping)
+    joined = ppis_ch.join(sequences_ch).join(partition_ch).join(node_mapping_ch).join(instances_ch)
+    // tuple(meta, ppis, fasta, partition, node_mapping, instances)
 
-    branched = joined.branch { meta, ppis, fasta, partition, node_mapping ->
+    branched = joined.branch { meta, ppis, fasta, partition, node_mapping, instances ->
         ilp:    meta.split_method == "ilp"
         random: meta.split_method == "random"
         kahip:  true
@@ -26,7 +27,7 @@ workflow SPLIT_POSITIVES {
 
     ilp_out    = SOLVE_ILP(branched.ilp, gurobi_license_ch)
     kahip_out  = SORT_PPIS(branched.kahip)
-    random_out = SPLIT_RANDOM(branched.random.map { meta, ppis, fasta, partition, node_mapping -> tuple(meta, ppis, fasta) })
+    random_out = SPLIT_RANDOM(branched.random.map { meta, ppis, fasta, partition, node_mapping, instances -> tuple(meta, ppis, fasta, instances) })
 
     // ilp/kahip go through CD-HIT redundancy removal below; random doesn't
     // -- it feeds straight into the final emit channels further down.
@@ -58,7 +59,7 @@ workflow SPLIT_POSITIVES {
     // KaHIP/ILP discard count itself for the PPI Partitioning chart.
     nr_inputs = ppis_ch.join(homology_train_ppis).join(homology_val_ppis).join(homology_test_ppis)
         .join(homology_train_fasta).join(homology_val_fasta).join(homology_test_fasta)
-        .join(sim_tv).join(sim_tt)
+        .join(sim_tv).join(sim_tt).join(instances_ch)
 
     nr = REMOVE_REDUNDANT(nr_inputs)
 

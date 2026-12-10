@@ -24,11 +24,11 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import read_ppis, write_neg_mqc
+from utils import read_ppis, sorted_pair, write_neg_mqc
 
 
 def _positive_set(rows):
-    return {(min(r["protein1"], r["protein2"]), max(r["protein1"], r["protein2"])) for r in rows}
+    return {sorted_pair(r["protein1"], r["protein2"]) for r in rows}
 
 
 def _stub_pool(rows):
@@ -57,7 +57,7 @@ def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42):
         if len(negatives) >= target:
             break
         p1, p2 = rng.choice(pool), rng.choice(pool)
-        key = (min(p1, p2), max(p1, p2))
+        key = sorted_pair(p1, p2)
         if key in positives or key in negatives:
             continue
         negatives.add(key)

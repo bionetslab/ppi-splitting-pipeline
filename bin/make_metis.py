@@ -5,15 +5,23 @@ Build a METIS graph file from BLAST all-vs-all output and sequence lengths.
 Edge weights are integers (METIS requirement).  Float scores are multiplied by
 WEIGHT_SCALE and rounded so that 3 significant decimal places are preserved.
 
+With --instances (DDI mode) one node is one Pfam clan: hits are scored per
+instance pair and a clan pair keeps its strongest instance pair.
+
 Outputs:
   similarity.graph  – METIS format (fmt=1: edge weights present)
-  node_mapping.tsv  – node_id (1-indexed) <-> protein_id
+  node_mapping.tsv  – node_id (1-indexed) <-> protein_id (clan id in DDI mode)
 """
 
 import argparse
 import csv
+import os
 import sys
 from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from utils import read_instances, sorted_pair
 
 WEIGHT_SCALE = 1000  # float → int conversion factor
 
@@ -27,8 +35,11 @@ def parse_lengths(path):
     return lengths
 
 
-def parse_blast(path, lengths, edge_weight):
-    """Return {(prot_a, prot_b): int_weight} with prot_a < prot_b lexicographically."""
+def parse_blast(path, lengths, edge_weight, groups=None):
+    """Return {(node_a, node_b): float_weight} with node_a < node_b lexicographically.
+
+    `groups` maps a BLAST id to its node (instance -> clan); None makes every id its own node.
+    """
     edges = {}
     with open(path) as fh:
         for line in fh:
@@ -40,12 +51,19 @@ def parse_blast(path, lengths, edge_weight):
                 continue
             if q not in lengths or s not in lengths:
                 continue
+            if groups is None:
+                node_q, node_s = q, s
+            else:
+                node_q, node_s = groups[q], groups[s]
+                # Two instances of one clan would otherwise write a (clan, clan) edge.
+                if node_q == node_s:
+                    continue
             bitscore = float(bitscore_str)
             if edge_weight == "normalized_bitscore":
                 weight = bitscore / min(lengths[q], lengths[s])
             else:
                 weight = bitscore
-            key = (min(q, s), max(q, s))
+            key = sorted_pair(node_q, node_s)
             if weight > edges.get(key, -1):
                 edges[key] = weight
     return edges
@@ -94,11 +112,22 @@ def main():
         choices=["bitscore", "normalized_bitscore"],
         default="normalized_bitscore",
     )
+    ap.add_argument(
+        "--instances",
+        help="instances.tsv (DDI mode only): one node per Pfam clan instead of per protein",
+    )
     args = ap.parse_args()
 
     lengths = parse_lengths(args.lengths)
-    proteins = sorted(lengths.keys())
-    edges = parse_blast(args.blast_results, lengths, args.edge_weight)
+    if args.instances:
+        groups = {r["instance_id"]: r["clan"] for r in read_instances(args.instances)}
+        # Every clan in the table is a node, isolated ones included.
+        proteins = sorted(set(groups.values()))
+        print(f"clan contraction: {len(groups)} instances -> {len(proteins)} clans", file=sys.stderr)
+    else:
+        groups = None
+        proteins = sorted(lengths.keys())
+    edges = parse_blast(args.blast_results, lengths, args.edge_weight, groups)
     write_metis(proteins, edges, args.output_graph, args.node_mapping)
 
 

@@ -2,13 +2,25 @@
 """Shared I/O utilities for PPI pipeline scripts."""
 
 import csv
+import heapq
 import sys
+from collections import defaultdict
 
 import numpy as np
 
 # ---------------------------------------------------------------------------
 # FASTA I/O
 # ---------------------------------------------------------------------------
+
+
+def fasta_ids(path):
+    """Return set of protein IDs present in a FASTA file."""
+    ids = set()
+    with open(path) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                ids.add(line[1:].rstrip().split()[0])
+    return ids
 
 
 def read_fasta(path):
@@ -50,7 +62,7 @@ def read_ppis(path):
             row["protein1"] = row["protein1"].strip()
             row["protein2"] = row["protein2"].strip()
             p1, p2 = row["protein1"], row["protein2"]
-            key = (min(p1, p2), max(p1, p2))
+            key = sorted_pair(p1, p2)
             if key not in seen:
                 seen.add(key)
                 rows.append(row)
@@ -58,9 +70,9 @@ def read_ppis(path):
     return rows
 
 
-def write_ppi_csv(rows, path):
+def write_ppi_csv(rows, path, empty_fields=("protein1", "protein2")):
     """Write PPI row dicts to CSV, preserving all columns from the input."""
-    fieldnames = list(rows[0].keys()) if rows else ["protein1", "protein2"]
+    fieldnames = list(rows[0].keys()) if rows else empty_fields
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
@@ -87,6 +99,10 @@ def write_instances(rows, path):
         writer.writerows(rows)
 
 
+def sorted_pair(a, b):
+    return (min(a, b), max(a, b))
+
+
 def instances_by_family(rows):
     """Invert read_instances() output to {family: {instance_id}}."""
     members = {}
@@ -98,6 +114,51 @@ def instances_by_family(rows):
 def instance_parent(instance_id):
     """Return the parent protein of an instance id ({family}_{protein}_{start}_{end})."""
     return instance_id.rsplit("_", 3)[1]
+
+
+def pair_candidates(fam1, fam2, members, available):
+    """Return every instance pair of (fam1, fam2) within `available`; self-interactions include (i, i)."""
+    # A family can be missing from instances.tsv (e.g. a dead Pfam accession).
+    la = sorted(members.get(fam1, frozenset()) & available)
+    if fam1 == fam2:
+        return [(a, b) for i, a in enumerate(la) for b in la[i:]]
+    lb = sorted(members.get(fam2, frozenset()) & available)
+    return [(a, b) for a in la for b in lb]
+
+
+def diverse_pick(pairs, k, parent_of, rng):
+    """Prefer the least-used parent proteins, breaking ties in shuffled order."""
+    order = sorted(pairs)
+    rng.shuffle(order)
+    heap = [(0, i) for i in range(len(order))]
+    used, chosen = defaultdict(int), []
+    while heap and len(chosen) < k:
+        score, i = heapq.heappop(heap)
+        a, b = order[i]
+        pa, pb = parent_of[a], parent_of[b]
+        current = used[pa] + used[pb]
+        # Counts only increase, so a stale score is a lower bound.
+        if current != score:
+            heapq.heappush(heap, (current, i))
+            continue
+        chosen.append((a, b))
+        used[pa] += 1
+        used[pb] += 1
+    return chosen
+
+
+def expand_members(groups, members):
+    """Return the union of the members of `groups`; identity when `members` is falsy (PPI mode)."""
+    if not members:
+        return set(groups)
+    return {m for g in groups for m in members.get(g, ())}
+
+
+def surviving_groups(ids, members):
+    """Return the groups with a member in `ids`; identity when `members` is falsy (PPI mode)."""
+    if not members:
+        return set(ids)
+    return {g for g, ms in members.items() if ms & ids}
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +185,17 @@ def read_partition(path):
             if line:
                 partitions.append(int(line))
     return partitions
+
+
+def parse_kahip_partition(partition_path, node_mapping_path, instances=None):
+    """Map proteins to partitions, or families via their clans in DDI mode."""
+    nodes = read_node_mapping(node_mapping_path)
+    partitions = read_partition(partition_path)
+    # node_id is 1-indexed; partition_list is 0-indexed
+    by_node = {node: partitions[i - 1] for i, node in nodes.items() if i - 1 < len(partitions)}
+    if instances:
+        return {r["family"]: by_node[r["clan"]] for r in instances}
+    return by_node
 
 
 def read_labelled_csv(path):
