@@ -7,6 +7,7 @@ pass --exclude-evidence '' to keep every annotation.
 
 import argparse
 import csv
+import http.client
 import json
 import ssl
 import sys
@@ -62,7 +63,7 @@ def build_canonical_map(proteins):
     return canonical_map
 
 
-def fetch_isoform_sequence(acc, retries=3):
+def fetch_isoform_sequence(acc, retries=5):
     """Fetch sequence for one isoform accession via the per-entry FASTA endpoint.
 
     Returns the sequence string, or None if not found.
@@ -80,10 +81,10 @@ def fetch_isoform_sequence(acc, retries=3):
             if exc.code == 404:
                 return None
             if attempt < retries - 1:
-                time.sleep(2**attempt)
-        except urllib.error.URLError:
+                time.sleep(5 * 2**attempt)
+        except (OSError, http.client.HTTPException):
             if attempt < retries - 1:
-                time.sleep(2**attempt)
+                time.sleep(5 * 2**attempt)
     return None
 
 
@@ -110,7 +111,7 @@ def _next_page_url(link_header):
     return None
 
 
-def _fetch_page(url, retries=3):
+def _fetch_page(url, retries=5):
     """Fetch one page from /uniprotkb/search, returning (body_text, next_page_url_or_None)."""
     req = urllib.request.Request(url)
     for attempt in range(retries):
@@ -124,18 +125,18 @@ def _fetch_page(url, retries=3):
                 # non-UniProtKB format (e.g. a UniParc/EMBL id). Retrying won't help.
                 raise InvalidAccessionBatch(str(exc)) from exc
             if attempt < retries - 1:
-                time.sleep(2**attempt)
+                time.sleep(5 * 2**attempt)
                 continue
             raise RuntimeError(f"Failed to fetch page after {retries} attempts: {exc}") from exc
-        except urllib.error.URLError as exc:
+        except (OSError, http.client.HTTPException) as exc:
             if attempt < retries - 1:
-                time.sleep(2**attempt)
+                time.sleep(5 * 2**attempt)
                 continue
             raise RuntimeError(f"Failed to fetch page after {retries} attempts: {exc}") from exc
         else:
             if _is_stream_error(text):
                 if attempt < retries - 1:
-                    time.sleep(2**attempt)
+                    time.sleep(5 * 2**attempt)
                     continue
                 raise RuntimeError(
                     f"UniProt's search endpoint failed after {retries} attempts: " f"{text.strip()[:200]!r}"
@@ -144,7 +145,7 @@ def _fetch_page(url, retries=3):
     raise RuntimeError(f"fetch_page called with retries={retries} <= 0")
 
 
-def fetch_batch(accessions, retries=3, include_sequence=True):
+def fetch_batch(accessions, retries=5, include_sequence=True):
     """Batch request returning the UniProt JSON entries (accession, [sequence], GO
     cross-references with evidence codes, and taxon ID) for `accessions`.
 
@@ -186,7 +187,7 @@ def fetch_batch(accessions, retries=3, include_sequence=True):
     return entries
 
 
-def fetch_uniparc_entry(acc, retries=3):
+def fetch_uniparc_entry(acc, retries=5):
     """Look up an accession UniProtKB doesn't recognize (e.g. a raw EMBL/GenBank
     protein_id) via UniParc's cross-reference index instead.
 
@@ -214,10 +215,10 @@ def fetch_uniparc_entry(acc, retries=3):
             if exc.code == 400:
                 return None
             if attempt < retries - 1:
-                time.sleep(2**attempt)
-        except urllib.error.URLError:
+                time.sleep(5 * 2**attempt)
+        except (OSError, http.client.HTTPException):
             if attempt < retries - 1:
-                time.sleep(2**attempt)
+                time.sleep(5 * 2**attempt)
     return None
 
 
