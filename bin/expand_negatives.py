@@ -3,10 +3,12 @@
 DDI mode: turn a family-level labelled CSV into domain-instance pairs.
 
 Positives reuse the instance pairs SELECT_EXAMPLES chose. Negatives reuse
-SELECT_EXAMPLES' candidate_network pairs where available; otherwise up to N
-instance pairs are drawn from this split's protein universe, and, if that falls
-short, from its reserve of unclaimed proteins. Writes the instance-level
-labelled CSV and MultiQC tables; the example-level class ratio is not rebalanced.
+SELECT_EXAMPLES' candidate_network pairs where available; otherwise instance
+pairs are drawn from this split's protein universe, and, if that falls short,
+from its reserve of unclaimed proteins. Each negative pair's cap is drawn from
+the split's positive examples-per-DDI counts, so both classes get the same
+number of examples per family pair on average. Writes the instance-level
+labelled CSV and MultiQC tables.
 """
 
 import argparse
@@ -14,11 +16,10 @@ import csv
 import os
 import random
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from utils import (  # noqa: E402
-    diverse_pick,
     fasta_ids,
     instances_by_family,
     mqc_sample,
@@ -42,13 +43,21 @@ def read_header(path):
         return next(csv.reader(fh))
 
 
-def pick_pairs(fam1, fam2, members, available, parent_of, n, label, seed):
-    """Up to n diverse instance pairs for one family pair, from `available`."""
-    cands = pair_candidates(fam1, fam2, members, available)
-    if len(cands) <= n:
-        return cands
-    rng = random.Random(f"{seed}:neg:{label}:{fam1}:{fam2}")
-    return sorted(diverse_pick(cands, n, parent_of, rng))
+def deficit_pick(cands, n, owed, rng):
+    """Up to n of `cands`, preferring instances whose negative uses lag their positive uses.
+
+    Balancing each instance across both classes stops its identity from predicting the label.
+    `owed` is read, not updated: the caller charges only the picks it keeps.
+    """
+    cands = sorted(cands)
+    rng.shuffle(cands)
+    taken, picked = Counter(), []
+    for _ in range(min(n, len(cands))):
+        best = max(range(len(cands)), key=lambda i: sum(owed[x] - taken[x] for x in cands[i]))
+        pair = cands.pop(best)
+        taken.update(pair)
+        picked.append(pair)
+    return sorted(picked)
 
 
 def write_expanded(records, extras, path):
@@ -100,12 +109,10 @@ def main():
     ap.add_argument("--fasta", required=True, help="this split's instance FASTA")
     ap.add_argument("--output", required=True, help="output instance-level labelled CSV")
     ap.add_argument("--split-name", required=True, help="train | val | test_balanced | test_realistic")
-    ap.add_argument("--examples-target", type=int, default=5, help="N: cap on examples per pair (default 5)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
     args = ap.parse_args()
 
-    n = args.examples_target
     label = args.split_name
 
     inst_rows = read_instances(args.instances)
@@ -122,6 +129,8 @@ def main():
         extras = [c for c in dict.fromkeys(header + examples.fieldnames) if c not in BASE_COLUMNS]
         records = [{**r, "label": 1} for r in examples]
     n_pos_examples = len(records)
+    pos_counts = sorted(Counter(sorted_pair(r["family1"], r["family2"]) for r in records).values())
+    owed = Counter(x for r in records for x in (r["protein1"], r["protein2"]))
     cand_examples = defaultdict(list)
     for r in read_ppis(args.candidate_examples):
         cand_examples[sorted_pair(r["family1"], r["family2"])].append(r)
@@ -140,24 +149,30 @@ def main():
     )
 
     from_cand, extended, per_neg = 0, 0, []
-    for row in neg_rows:
+    # deficit_pick carries state across pairs, so fix the order.
+    for row in sorted(neg_rows, key=lambda r: sorted_pair(r["protein1"], r["protein2"])):
         fam1, fam2 = row["protein1"], row["protein2"]
+        key = sorted_pair(fam1, fam2)
         extra = {k: v for k, v in row.items() if k in extras}
-        reused = cand_examples.get(sorted_pair(fam1, fam2))
+        n = random.Random(f"{args.seed}:n:{key[0]}:{key[1]}").choice(pos_counts)
+        tag = f"{args.seed}:neg:{label}:{fam1}:{fam2}"
+        reused = cand_examples.get(key)
         if reused:
-            picked = sorted(
+            cands = [
                 (r["protein1"], r["protein2"]) if r["family1"] == fam1 else (r["protein2"], r["protein1"])
                 for r in reused
-            )
+            ]
+            picked = deficit_pick(cands, n, owed, random.Random(tag))
             from_cand += 1
         else:
-            picked = pick_pairs(fam1, fam2, members, from_universe, parent_of, n, label, args.seed)
+            picked = deficit_pick(pair_candidates(fam1, fam2, members, from_universe), n, owed, random.Random(tag))
             if len(picked) < n:
-                wider = pick_pairs(fam1, fam2, members, from_extended, parent_of, n, label, args.seed)
+                wider = deficit_pick(pair_candidates(fam1, fam2, members, from_extended), n, owed, random.Random(tag))
                 if len(wider) > len(picked):
                     picked = wider
                     extended += 1
-        per_neg.append(len(picked))
+        owed.subtract(x for pair in picked for x in pair)
+        per_neg.append((len(picked), n))
         for a, b in picked:
             records.append(dict(protein1=a, protein2=b, label=0, family1=fam1, family2=fam2, **extra))
     n_neg_examples = len(records) - n_pos_examples
@@ -171,9 +186,9 @@ def main():
         "pos_examples": n_pos_examples,
         "neg_pairs": len(neg_rows),
         "neg_examples": n_neg_examples,
-        "neg_full": sum(1 for k in per_neg if k >= n),
-        "neg_partial": sum(1 for k in per_neg if 0 < k < n),
-        "neg_dropped": sum(1 for k in per_neg if k == 0),
+        "neg_full": sum(1 for k, n in per_neg if k >= n),
+        "neg_partial": sum(1 for k, n in per_neg if 0 < k < n),
+        "neg_dropped": sum(1 for k, _ in per_neg if k == 0),
         "from_cand": from_cand,
         "extended": extended,
     }

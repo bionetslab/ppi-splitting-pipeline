@@ -112,7 +112,6 @@ process EXPAND_NEGATIVES {
         --fasta              ${fasta} \\
         --output             ${label}${nsuffix}_instances.csv \\
         --split-name         ${label} \\
-        --examples-target    ${params.ddi_examples_target} \\
         --seed               ${meta.sampling_seed} \\
         --id                 ${mqcLabel(meta, negset)}
     """
