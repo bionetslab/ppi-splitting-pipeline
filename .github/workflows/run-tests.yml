@@ -167,7 +167,11 @@ jobs:
               assert {r["family"]: r["reason"] for r in csv.DictReader(f, delimiter="\t")} == {
                   "PF99999": "not_in_pfam", "PF29395": "no_eligible_instances"
               }
-          assert not list(out.glob("*/data/go_annotations.tsv"))
+          with (data / "cooccurrence.tsv").open() as f:
+              cooccurring = {(r["family1"], r["family2"]): r["proteins"] for r in csv.DictReader(f, delimiter="\t")}
+          assert cooccurring[("PF16806", "PF16806")] == "1"
+          with (data / "go_annotations.tsv").open() as f:
+              assert "PF00028" in {r["protein_id"] for r in csv.DictReader(f, delimiter="\t")}
           PYTHON
 
       - name: Check the parent cap with a nondefault pool factor
@@ -248,7 +252,7 @@ jobs:
           --outdir results/results_test_ddi_${{ matrix.mode }}
 
       - name: Check precomputed DDI data
-        run: test -z "$(find results/results_test_ddi_${{ matrix.mode }} -name go_annotations.tsv -print)"
+        run: test ! -e results/results_test_ddi_${{ matrix.mode }}/_shared/data/sequences.fasta
 
       - name: Check split-only invariants
         if: matrix.mode == 'split_only'

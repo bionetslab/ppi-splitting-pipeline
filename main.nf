@@ -344,9 +344,10 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
-            // [] under --ddi_mode, which has no GO table; BIAS_ANALYSIS drops the flag.
+            // [] under --ddi_mode: a bias-only row has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
-            checked_ch.map { meta, f -> tuple(meta, f.species) }
+            checked_ch.map { meta, f -> tuple(meta, f.species) },
+            checked_ch.map { meta, f -> tuple(meta, []) }
         )
 
         // Every emit is defined in both branches so its shape does not depend on the mode.
@@ -475,7 +476,8 @@ workflow PPI_SPLITTING {
                 bias = BIAS_DIAGNOSTICS(
                     neg_train, neg_val, neg_test_balanced, neg_test_realistic,
                     blast_out, baseline.embeddings,
-                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels)
+                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels),
+                    expandSeeds(data.cooccurrence, all_levels)
                 )
 
                 qc = QC(
