@@ -8,12 +8,15 @@ process BIAS_ANALYSIS {
     input:
     tuple val(meta), val(attribute), val(negset),
           path(train_csv), path(val_csv), path(test_balanced_csv), path(test_realistic_csv),
-          path(blast_tsv), path(embeddings), path(go_annotations), path(species)
+          path(blast_tsv), path(embeddings), path(go_annotations), path(species), path(cooccurrence)
 
     output:
     tuple val(meta), val(negset), path("*_bias_mqc.tsv"), emit: mqc, optional: true
 
     script:
+    // go_annotations is [] under --bias_only --ddi_mode.
+    def go_arg = go_annotations ? "--go_annotations  ${go_annotations}" : ''
+    def cooc_arg = cooccurrence ? "--cooccurrence    ${cooccurrence}" : ''
     """
     bias_analysis.py \\
         --attribute       ${attribute} \\
@@ -23,8 +26,9 @@ process BIAS_ANALYSIS {
         --test_realistic  ${test_realistic_csv} \\
         --blast           ${blast_tsv} \\
         --embeddings      ${embeddings} \\
-        --go_annotations  ${go_annotations} \\
+        ${go_arg} \\
         --species         ${species} \\
+        ${cooc_arg} \\
         --seed            ${params.bias_seed}
     """
 }
@@ -122,7 +126,7 @@ process MULTIQC {
 
     multiqc relabelled \\
         -c multiqc_config.yml \\
-        --title "PPI Splitting Pipeline" \\
+        --title "${params.ddi_mode ? 'DDI' : 'PPI'} Splitting Pipeline" \\
         --filename multiqc_report.html
     """
 }

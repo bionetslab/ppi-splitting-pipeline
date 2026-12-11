@@ -1,0 +1,306 @@
+[Term]
+id: GO:0000155
+namespace: molecular_function
+
+[Term]
+id: GO:0000160
+namespace: biological_process
+
+[Term]
+id: GO:0003677
+namespace: molecular_function
+alt_id: GO:0043566
+
+[Term]
+id: GO:0003723
+namespace: molecular_function
+alt_id: GO:0000498
+alt_id: GO:0044822
+
+[Term]
+id: GO:0003735
+namespace: molecular_function
+alt_id: GO:0003736
+alt_id: GO:0003737
+alt_id: GO:0003738
+alt_id: GO:0003739
+alt_id: GO:0003740
+alt_id: GO:0003741
+alt_id: GO:0003742
+
+[Term]
+id: GO:0003824
+namespace: molecular_function
+
+[Term]
+id: GO:0003899
+namespace: molecular_function
+alt_id: GO:0000129
+
+[Term]
+id: GO:0004347
+namespace: molecular_function
+
+[Term]
+id: GO:0004476
+namespace: molecular_function
+
+[Term]
+id: GO:0004482
+namespace: molecular_function
+
+[Term]
+id: GO:0004550
+namespace: molecular_function
+
+[Term]
+id: GO:0004673
+namespace: molecular_function
+alt_id: GO:0008896
+
+[Term]
+id: GO:0004803
+namespace: molecular_function
+alt_id: GO:0004804
+
+[Term]
+id: GO:0005126
+namespace: molecular_function
+
+[Term]
+id: GO:0005133
+namespace: molecular_function
+
+[Term]
+id: GO:0005138
+namespace: molecular_function
+
+[Term]
+id: GO:0005179
+namespace: molecular_function
+
+[Term]
+id: GO:0005509
+namespace: molecular_function
+
+[Term]
+id: GO:0005515
+namespace: molecular_function
+alt_id: GO:0001948
+alt_id: GO:0045308
+
+[Term]
+id: GO:0005525
+namespace: molecular_function
+
+[Term]
+id: GO:0005576
+namespace: cellular_component
+
+[Term]
+id: GO:0005737
+namespace: cellular_component
+
+[Term]
+id: GO:0005789
+namespace: cellular_component
+
+[Term]
+id: GO:0005840
+namespace: cellular_component
+alt_id: GO:0033279
+
+[Term]
+id: GO:0005975
+namespace: biological_process
+alt_id: GO:0044261
+alt_id: GO:0044723
+
+[Term]
+id: GO:0006004
+namespace: biological_process
+
+[Term]
+id: GO:0006012
+namespace: biological_process
+
+[Term]
+id: GO:0006094
+namespace: biological_process
+
+[Term]
+id: GO:0006096
+namespace: biological_process
+alt_id: GO:0019641
+alt_id: GO:0019642
+
+[Term]
+id: GO:0006284
+namespace: biological_process
+
+[Term]
+id: GO:0006310
+namespace: biological_process
+
+[Term]
+id: GO:0006313
+namespace: biological_process
+alt_id: GO:0006317
+alt_id: GO:0006318
+
+[Term]
+id: GO:0006351
+namespace: biological_process
+alt_id: GO:0001121
+alt_id: GO:0006350
+alt_id: GO:0061018
+alt_id: GO:0061022
+
+[Term]
+id: GO:0006412
+namespace: biological_process
+alt_id: GO:0006416
+alt_id: GO:0006453
+alt_id: GO:0043037
+
+[Term]
+id: GO:0006629
+namespace: biological_process
+
+[Term]
+id: GO:0006888
+namespace: biological_process
+alt_id: GO:0048221
+
+[Term]
+id: GO:0006935
+namespace: biological_process
+
+[Term]
+id: GO:0006952
+namespace: biological_process
+alt_id: GO:0002217
+alt_id: GO:0042829
+
+[Term]
+id: GO:0006955
+namespace: biological_process
+
+[Term]
+id: GO:0007059
+namespace: biological_process
+
+[Term]
+id: GO:0007156
+namespace: biological_process
+
+[Term]
+id: GO:0007165
+namespace: biological_process
+alt_id: GO:0023014
+alt_id: GO:0023015
+alt_id: GO:0023016
+alt_id: GO:0023033
+alt_id: GO:0023045
+
+[Term]
+id: GO:0008108
+namespace: molecular_function
+
+[Term]
+id: GO:0008654
+namespace: biological_process
+
+[Term]
+id: GO:0008715
+namespace: molecular_function
+
+[Term]
+id: GO:0008736
+namespace: molecular_function
+
+[Term]
+id: GO:0009055
+namespace: molecular_function
+alt_id: GO:0009053
+alt_id: GO:0009054
+
+[Term]
+id: GO:0009058
+namespace: biological_process
+alt_id: GO:0044274
+alt_id: GO:0044711
+
+[Term]
+id: GO:0015485
+namespace: molecular_function
+
+[Term]
+id: GO:0016020
+namespace: cellular_component
+alt_id: GO:0016021
+alt_id: GO:0098589
+alt_id: GO:0098805
+
+[Term]
+id: GO:0016032
+namespace: biological_process
+alt_id: GO:0022415
+
+[Term]
+id: GO:0016491
+namespace: molecular_function
+
+[Term]
+id: GO:0016757
+namespace: molecular_function
+alt_id: GO:0016932
+
+[Term]
+id: GO:0016891
+namespace: molecular_function
+
+[Term]
+id: GO:0017111
+namespace: molecular_function
+
+[Term]
+id: GO:0019013
+namespace: cellular_component
+alt_id: GO:0019014
+
+[Term]
+id: GO:0019843
+namespace: molecular_function
+alt_id: GO:0000944
+
+[Term]
+id: GO:0030154
+namespace: biological_process
+
+[Term]
+id: GO:0034080
+namespace: biological_process
+alt_id: GO:0034509
+alt_id: GO:0061641
+
+[Term]
+id: GO:0046872
+namespace: molecular_function
+
+[Term]
+id: GO:0051536
+namespace: molecular_function
+
+[Term]
+id: GO:0070567
+namespace: molecular_function
+
+[Term]
+id: GO:0097367
+namespace: molecular_function
+
+[Term]
+id: GO:1901135
+namespace: biological_process
+
