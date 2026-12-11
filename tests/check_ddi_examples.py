@@ -36,12 +36,14 @@ class SelectionTests(unittest.TestCase):
 
         weights = {"train": 3, "val": 1, "test": 0}
         unused = {str(i) for i in range(100)}
-        reserve = partition_reserve(unused, weights, 42, False)
+        eligible = {p: set(weights) for p in unused} | {"0": {"val"}, "1": {"test"}, "2": set()}
+        reserve = partition_reserve(unused, eligible, weights, 42, False)
         self.assertFalse(reserve["test"])
         self.assertGreater(len(reserve["train"]), len(reserve["val"]))
         self.assertTrue(reserve["val"] and reserve["train"].isdisjoint(reserve["val"]))
-        self.assertEqual(reserve["train"] | reserve["val"], unused)
-        self.assertEqual(partition_reserve(unused, weights, 42, True), dict.fromkeys(weights, unused))
+        self.assertIn("0", reserve["val"])
+        self.assertEqual(reserve["train"] | reserve["val"], unused - {"1", "2"})
+        self.assertEqual(partition_reserve(unused, eligible, weights, 42, True), dict.fromkeys(weights, unused))
 
         for method in ("greedy", "SCIP"):
             units = [unit("train", "p1", "q1"), unit("val", "p2", "r")]
