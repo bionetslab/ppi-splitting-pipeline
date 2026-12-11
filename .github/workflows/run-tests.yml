@@ -36,6 +36,9 @@ jobs:
           pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline /tmp/environment.yml
           diff environment.yml /tmp/environment.yml || { echo "Run: pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline environment.yml"; exit 1; }
 
+      - name: Check negative candidate pool collisions
+        run: PYTHONPATH=bin pixi run -e test python tests/check_negative_pool.py
+
       - name: Run test profile
         run: pixi run -e test nextflow run main.nf -profile test -ansi-log false
 
@@ -128,4 +131,162 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: nextflow-log-${{ matrix.mode }}
+          path: .nextflow.log
+
+  ddi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - name: Check DDI selection helpers
+        env:
+          PYTHONPATH: bin
+        run: pixi run -e test python tests/check_ddi_examples.py
+
+      - name: Run DDI test profile
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+
+      - name: Check fetched domains
+        run: |
+          PYTHONPATH=bin pixi run -e test python - <<'PYTHON'
+          import csv
+          from collections import Counter
+          from pathlib import Path
+          from utils import read_fasta, read_instances
+
+          out = Path("results/results_test_ddi")
+          data = out / "_shared/data"
+          rows = read_instances(data / "instances.tsv")
+          sequences = read_fasta(data / "sequences.fasta")
+          assert sequences.keys() == {r["instance_id"] for r in rows}
+          slice_ids = [r["instance_id"] for r in rows if r["family"] == "PF07536"]
+          assert slice_ids == ["PF07536_SLICE_2_20"]
+          assert sequences[slice_ids[0]] == "ACDEFGHIKLMNPQRSTVW"
+          assert Counter(r["protein_id"] for r in rows if r["family"] == "PF16806") == {"REPEAT": 5, "SINGLE": 1}
+          assert {r["protein_id"] for r in rows if r["family"] == "PF27592"} == {f"TIER{i}" for i in range(25)}
+          with (data / "dropped_families.tsv").open() as f:
+              assert {r["family"]: r["reason"] for r in csv.DictReader(f, delimiter="\t")} == {
+                  "PF99999": "not_in_pfam", "PF29395": "no_eligible_instances"
+              }
+          with (data / "cooccurrence.tsv").open() as f:
+              cooccurring = {(r["family1"], r["family2"]): r["proteins"] for r in csv.DictReader(f, delimiter="\t")}
+          assert cooccurring[("PF16806", "PF16806")] == "1"
+          with (data / "go_annotations.tsv").open() as f:
+              assert "PF00028" in {r["protein_id"] for r in csv.DictReader(f, delimiter="\t")}
+          PYTHON
+
+      - name: Check the parent cap with a nondefault pool factor
+        run: |
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          echo PF16806 > families.txt
+          pixi run --manifest-path "$GITHUB_WORKSPACE/pixi.toml" -e test python "$GITHUB_WORKSPACE/bin/fetch_domains.py" \
+            --families families.txt --examples-target 3 --pool-factor 2 --tiers human_reviewed \
+            --clans "$GITHUB_WORKSPACE/data/test_ddi_refs/Pfam-A.clans.tsv" --pfam-regions "$GITHUB_WORKSPACE/data/test_ddi_refs/Pfam-A.regions.tsv.gz" \
+            --uniprot-dat "$GITHUB_WORKSPACE/data/test_ddi_refs/uniprot_sprot.dat.gz"
+          test "$(grep -c PF16806_REPEAT sequences.fasta)" = 3
+          test "$(grep -c PF16806_SINGLE sequences.fasta)" = 1
+
+      - name: Check a family with one surviving instance
+        run: |
+          pixi run -e test bash -eu -o pipefail <<'SH'
+          data="$PWD/results/results_test_ddi/_shared/data"
+          scratch=$(mktemp -d)
+          cd "$scratch"
+          printf 'protein1,protein2\nPF07536,PF16806\nPF07536,PF27592\n' > val.csv
+          head -1 val.csv > empty.csv
+          touch empty.fasta
+          awk '/^>/{keep = $0 == ">PF07536_SLICE_2_20" || $0 == ">PF16806_SINGLE_1_21"} keep' \
+            "$data/sequences.fasta" > surviving.fasta
+          python "$GITHUB_WORKSPACE/bin/remove_redundant.py" \
+            --ppis val.csv --train_ppis empty.csv --val_ppis val.csv --test_ppis empty.csv \
+            --train_fasta empty.fasta --val_fasta "$data/sequences.fasta" --test_fasta empty.fasta \
+            --sim_train_val surviving.fasta --sim_train_test empty.fasta --instances "$data/instances.tsv" --id survival
+          diff -u <(head -2 val.csv) <(tr -d '\r' < val_nr.csv)
+          SH
+
+      - name: Check DDI outputs and split invariants
+        run: |
+          out=results/results_test_ddi
+          while IFS=, read -r id _; do
+            test -s "$out/$id/test_realistic_instances.csv"
+          done < <(tail -n +2 assets/samplesheet_test_ddi.csv)
+          for ns in ilp ilp_candidates; do test -s "$out/DDI_ILP_two_negsets/train_${ns}_instances.csv"; done
+          test -s "$out/multiqc/multiqc_report.html"
+          awk -F '\t' '$2 == "DDI_Leakage_split" && $3 > 0 && $4 ~ /^[0-9]/ { scored = 1 } END { exit !scored }' \
+            "$out/multiqc/multiqc_report_data/multiqc_classifier_metrics_test_balanced_family_table.txt"
+          pixi run -e test python tools/check_ddi_invariants.py --results "$out" --leaky-ids DDI_Leakage_split
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi
+          path: .nextflow.log
+
+  ddi_modes:
+    needs: ddi
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [split_only, bias_only, precomputed_split]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Run DDI --${{ matrix.mode }}
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+          --${{ matrix.mode }}
+          --samplesheet assets/samplesheet_test_ddi_${{ matrix.mode }}.csv
+          --outdir results/results_test_ddi_${{ matrix.mode }}
+
+      - name: Check precomputed DDI data
+        run: test ! -e results/results_test_ddi_${{ matrix.mode }}/_shared/data/sequences.fasta
+
+      - name: Check split-only invariants
+        if: matrix.mode == 'split_only'
+        run: >-
+          pixi run -e test python tools/check_ddi_invariants.py
+          --results results/results_test_ddi_split_only/split_only
+          --instances results/results_test_ddi/DDI_ILP_split/data/instances.tsv
+
+      - name: Check parent-degree bias
+        if: matrix.mode == 'bias_only'
+        run: grep '^train[[:space:]]' results/results_test_ddi_bias_only/bias_only/bias/default/parent_degree_bias_mqc.tsv
+
+      - name: Check precomputed positive instance pairs
+        if: matrix.mode == 'precomputed_split'
+        run: |
+          pixi run -e test python - <<'PY'
+          from pathlib import Path
+          from tools.check_ddi_invariants import read_rows
+
+          [row] = read_rows("assets/samplesheet_test_ddi_precomputed_split.csv")
+          out = Path("results/results_test_ddi_precomputed_split") / row["id"]
+          for split in ("train", "val", "test_balanced"):
+              expected = [r for r in read_rows(row[f"{split}_ppis"]) if r["label"] == "1"]
+              actual = [r for r in read_rows(out / f"{split}_instances.csv") if r["label"] == "1"]
+              assert expected, f"{split} has no input positives"
+              assert actual == expected, f"{split}: positive instance rows changed"
+          PY
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi-${{ matrix.mode }}
           path: .nextflow.log

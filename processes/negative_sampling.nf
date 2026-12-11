@@ -11,7 +11,7 @@ process SAMPLE_NEGATIVES_DEGREE {
     // Staged under a fixed name distinct from "${label}${nsuffix}.csv" -- otherwise
     // for label in {train, val} the output would overwrite the staged input
     // symlink, corrupting the upstream task's cached output on -resume.
-    tuple val(meta), val(negset), val(label), val(nsuffix), path(positives, stageAs: 'positives_in.csv'), val(ratio), val(uniform)  // label: "train" | "val" | "test_balanced" | "test_realistic"
+    tuple val(meta), val(negset), val(label), val(nsuffix), path(positives, stageAs: 'positives_in.csv'), val(ratio), val(uniform), path(all_positives, stageAs: 'all_positives/*')  // label: "train" | "val" | "test_balanced" | "test_realistic"
 
     output:
     tuple val(meta), val(negset), val(label), val(nsuffix), path("${label}${nsuffix}.csv"), emit: labelled
@@ -22,6 +22,7 @@ process SAMPLE_NEGATIVES_DEGREE {
     """
     sample_negatives.py \\
         --positives  ${positives} \\
+        --all-positives ${all_positives} \\
         --output     ${label}${nsuffix}.csv \\
         --split-name ${label} \\
         --ratio      ${ratio} \\
@@ -40,7 +41,7 @@ process SAMPLE_NEGATIVES_ILP {
     input:
     // positives is staged under a fixed name distinct from any "${label}${nsuffix}.csv"
     // output -- see SAMPLE_NEGATIVES_DEGREE above for why that matters.
-    tuple val(meta), val(negset), val(label), val(nsuffix), path(positives, stageAs: 'positives_in.csv'), val(neg_ratio), path(species), path(go_annotations), path(candidate_network)  // label: "train" | "val" | "test_balanced" | "test_realistic"
+    tuple val(meta), val(negset), val(label), val(nsuffix), path(positives, stageAs: 'positives_in.csv'), val(neg_ratio), path(species), path(go_annotations), path(candidate_network), path(all_positives, stageAs: 'all_positives/*')  // label: "train" | "val" | "test_balanced" | "test_realistic"
     path gurobi_license  // optional; [] if params.gurobi_license is unset
 
     output:
@@ -57,6 +58,7 @@ process SAMPLE_NEGATIVES_ILP {
 
     sample_negatives_ilp.py \\
         --positives          ${positives} \\
+        --all-positives      ${all_positives} \\
         --output             ${label}${nsuffix}.csv \\
         --split-name         ${label} \\
         --neg-ratio          ${neg_ratio} \\
@@ -77,6 +79,42 @@ process SAMPLE_NEGATIVES_ILP {
         --residuals-out      ${label}_residuals_mqc.tsv \\
         --max-candidates     \$max_candidates \\
         --verbose \\
+        --id                 ${mqcLabel(meta, negset)}
+    """
+}
+
+// DDI mode only: turns the labelled family pairs into domain-instance pairs --
+// positives from SELECT_EXAMPLES' examples, negatives drawn from the split's universe.
+process EXPAND_NEGATIVES {
+    publishDir(path: { params.robustness_test ? "${params.outdir}/${meta.id}/robustness/split${meta.split_seed}/sampling${meta.sampling_seed}" : "${params.outdir}/${meta.id}" }, mode: 'copy', saveAs: { f -> f.endsWith('_mqc.tsv') ? null : f })
+    tag "${meta.id}${nsuffix}_${label}: seeds ${meta.split_seed}/${meta.sampling_seed}"
+    label 'error_retry'
+
+    input:
+    // split is the SELECT_EXAMPLES split ("test" for both test labels). labelled
+    // is staged under a fixed name -- see SAMPLE_NEGATIVES_DEGREE.
+    tuple val(meta), val(split), val(negset), val(label), val(nsuffix),
+          path(labelled, stageAs: 'labelled_in.csv'),
+          path(examples), path(candidate_examples), path(universe), path(reserve), path(fasta),
+          path(instances)
+
+    output:
+    tuple val(meta), val(negset), val(label), val(nsuffix), path("${label}${nsuffix}_instances.csv"), emit: labelled
+    tuple val(meta), path("${label}*_mqc.tsv"),                                                       emit: mqc
+
+    script:
+    """
+    expand_negatives.py \\
+        --labelled           ${labelled} \\
+        --examples           ${examples} \\
+        --candidate-examples ${candidate_examples} \\
+        --universe           ${universe} \\
+        --reserve            ${reserve} \\
+        --instances          ${instances} \\
+        --fasta              ${fasta} \\
+        --output             ${label}${nsuffix}_instances.csv \\
+        --split-name         ${label} \\
+        --seed               ${meta.sampling_seed} \\
         --id                 ${mqcLabel(meta, negset)}
     """
 }

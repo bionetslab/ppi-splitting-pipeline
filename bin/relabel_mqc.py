@@ -27,8 +27,11 @@ SHARED_SECTIONS = [
     "pos_neg_bar",
     "classifier_metrics_test_balanced",  # train_classifier.py: classifier_metrics_<test set>
     "classifier_metrics_test_realistic",
+    "classifier_metrics_test_balanced_family",
+    "classifier_metrics_test_realistic_family",
     "ddi_examples_stats",
     "ddi_examples_ilp",
+    "ddi_expand_stats",
     "neg_ilp_diagnostics",
     "neg_ilp_residuals",
 ]

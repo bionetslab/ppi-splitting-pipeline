@@ -1,6 +1,6 @@
 ![Logo](logo.png)
 
-Automated leakage-aware splitting of a protein–protein interaction (PPI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
+Automated leakage-aware splitting of a protein–protein interaction (PPI) or domain-domain interaction (DDI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
 
 Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/wiki) for more information.
 
@@ -13,7 +13,7 @@ Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/w
 
 - [Nextflow](https://www.nextflow.io/) ≥ 26
 - One of: Docker, Singularity or Apptainer (`-profile docker`, `-profile singularity`, `-profile apptainer`), or Conda (`-profile conda`)
-- Internet access for the initial UniProt fetch (subsequent runs use cached Nextflow work directories)
+- Internet access for the initial UniProt/Pfam fetch (subsequent runs use cached Nextflow work directories)
 - A GPU is recommended but not required for `esm2` and `prot_t5` embedding models
 
 **Reproducibility:** `-profile conda` installs from version ranges, so a later run can pick up newer package versions.
@@ -27,7 +27,7 @@ Versions are locked per platform, and results can still differ between platforms
 
 ### Input PPI File
 
-To custom-split your PPI dataset, you need to provide it to the pipeline as a CSV file with at least two columns (`protein1`, `protein2`) containing UniProt accession IDs. Additional columns (e.g., STRING evidence scores) are preserved throughout the pipeline.
+To custom-split your PPI dataset, you need to provide it to the pipeline as a CSV file with at least two columns (`protein1`, `protein2`) containing UniProt accession IDs. Additional columns (e.g., STRING evidence scores) are preserved throughout the pipeline. In DDI mode the two columns hold Pfam family accessions.
 
 ```
 protein1,protein2
@@ -52,6 +52,9 @@ You provide all parameters for the pipeline via a samplesheet CSV where one row 
 sampler restricted to the scored pairs in the row's `candidate_network` column, a CSV with `protein1,protein2,w`).
 A quoted comma list samples several negative sets on the same positive split; `test_realistic` is sampled once and
 shared by all of them. Such a row gets a `_<method>` suffix on its output files and MultiQC rows.
+
+For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
+their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
 
 Solvers and the Gurobi license are run-wide parameters, not samplesheet columns: `--ilp_solver`, `--neg_ilp_solver`, `--gurobi_license path/to/gurobi.lic`.
 
@@ -86,7 +89,7 @@ Each source of randomness has its own seed:
 | Parameter         | Default | Controls                                                                  |
 |-------------------|---------|---------------------------------------------------------------------------|
 | `--split_seed`    | 1234    | KaHIP partitioning, the split ILP solver, and `split_method=random`       |
-| `--sampling_seed` | 42      | Negative sampling (degree-preserving, uniform, and the ILP sampler)       |
+| `--sampling_seed` | 42      | Negative sampling (degree-preserving, uniform, and the ILP sampler) and the DDI instance sample |
 | `--training_seed` | 42      | Baseline RandomForest classifier                                          |
 | `--bias_seed`     | 42      | Bias diagnostics and heatmap subsampling (analysis only)                  |
 
@@ -99,6 +102,7 @@ mean and standard deviation of every classifier metric, split into the contribut
 source. Outputs land in `results/<id>/robustness/split<S>/sampling<N>/training<T>/`, with the
 summary in `results/<id>/robustness/robustness_runs.tsv` and `robustness_summary_mqc.tsv`
 (a row with several negative sets gets one `<method>/` subfolder per set in both places).
+In DDI mode the Pfam instance sample is drawn once and shared by every seed combination.
 `--robustness_test` can't be combined with `--split_only` or `--bias_only`.
 
 ```
@@ -119,6 +123,13 @@ nextflow run main.nf --samplesheet samplesheet.csv --outdir results_resampled --
 With `--robustness_test`, give one row per released split, all with the same `id` and that split's `split_seed`
 (e.g. 1234, 1, 2, with `train_ppis` etc. from `results/<id>/robustness/split<S>/sampling42/`). Each row is then
 expanded over the sampling and training seeds only, so the summary again covers all 27 seed combinations.
+
+In DDI mode (`--ddi_mode`), `train_ppis`, `val_ppis` and `test_balanced_ppis` are the earlier run's
+`train_instances.csv`, `val_instances.csv` and `test_balanced_instances.csv`, and `domain_instances` (that run's
+`instances.tsv`) replaces `go_annotations`. A run with several negative sets names them
+`train_<negset>_instances.csv` etc.; take all three from the same set. The positive DDIs and their instance
+examples are kept exactly; only the negatives are re-sampled. Use the earlier run's `--ddi_examples_target`,
+and set `split_method=random` on rows whose split was random.
 
 ### View the report
 
@@ -184,10 +195,11 @@ workflow {
 ```
 
 - The datasets are checked just like samplesheet rows.
-- Also emitted: `out.sequences` and `out.multiqc_report`.
-- Declare `split_only`, `bias_only`, `precomputed_split` and `robustness_test` as `Boolean` in your entry script's
-  `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String `"false"`, which
-  counts as true.
+- Also emitted: `out.sequences`, `out.multiqc_report` and, in DDI mode, `out.labelled_inst` (the same CSVs at
+  domain-instance level).
+- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test` and `ddi_mode` as `Boolean` in your entry
+  script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
+  `"false"`, which counts as true.
 
 ---
 
