@@ -169,8 +169,8 @@ def make_html(mat, split_labels, output, id_):
             "<!--\n"
             f"id: 'similarity_heatmap_{id_}'\n"
             f"section_name: 'Sequence Similarity Heatmap: {id_}'\n"
-            "description: 'Clustered bitscore matrix for a sample of proteins, coloured by "
-            "train / val / test split. Proteins from the same split should cluster together "
+            "description: 'Clustered bitscore matrix for a sample of sequences, coloured by "
+            "train / val / test split. Sequences from the same split should cluster together "
             "with high within-split similarity and reduced cross-split similarity.'\n"
             "-->\n"
         )
