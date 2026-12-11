@@ -128,7 +128,7 @@ def config_from_args(args: argparse.Namespace) -> SamplingConfig:
         verbose=args.verbose,
     )
     _validate_config(cfg)
-    # DDI mode has no GO annotations, so skip the Jaccard term.
+    # Without GO annotations, skip the Jaccard term rather than score every pair 0.
     if not args.go_annotations:
         cfg.lambda_jaccard = 0
     return cfg

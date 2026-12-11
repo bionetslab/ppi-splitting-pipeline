@@ -58,6 +58,7 @@ include { BIAS_DIAGNOSTICS } from './subworkflows/bias_diagnostics'
 include { ROBUSTNESS }       from './subworkflows/robustness'
 include { expandSeeds }      from './functions/seeds'
 include { negsetNames }      from './functions/negsets'
+include { MULTIQC }          from './processes/qc'
 
 include { mqcLabel }        from './functions/mqc_labels'
 
@@ -202,7 +203,7 @@ def buildDatasetsChannel() {
             candidate_network: row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
             partition        : row.partition         ? file(row.partition,         checkIfExists: true) : [],
             node_mapping     : row.node_mapping      ? file(row.node_mapping,      checkIfExists: true) : [],
-            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced
+            // --bias_only: all four precomputed splits; --precomputed_split: train/val/test_balanced (*_instances.csv in DDI mode)
             train_ppis         : row.train_ppis         ? file(row.train_ppis,         checkIfExists: true) : [],
             val_ppis           : row.val_ppis           ? file(row.val_ppis,           checkIfExists: true) : [],
             test_balanced_ppis : row.test_balanced_ppis ? file(row.test_balanced_ppis, checkIfExists: true) : [],
@@ -225,6 +226,9 @@ workflow PPI_SPLITTING {
             error("--${k} is the String '${params[k]}'; declare it Boolean in the entry script's params block.")
         }
     }
+    if (params.split_only && params.bias_only) {
+        error("--split_only and --bias_only are mutually exclusive.")
+    }
     if (params.robustness_test && (params.split_only || params.bias_only)) {
         error("--robustness_test needs the full pipeline and can't be combined with --split_only or --bias_only.")
     }
@@ -242,6 +246,10 @@ workflow PPI_SPLITTING {
             error("Dataset '${meta.id}' supplies no ppis file, which every mode except --bias_only and --precomputed_split reads.")
         }
         if (!params.bias_only) {
+            def missing = prep.findAll { k -> !f[k] }
+            if (!params.split_only && !params.precomputed_split && missing && missing.size() < prep.size()) {
+                error("Row '${meta.id}' supplies ${(prep - missing).join(', ')} but not ${missing.join(', ')}: give all three or none (none fetches them from ${params.ddi_mode ? 'Pfam' : 'UniProt'}).")
+            }
             checkSplitFractions(meta)
             if (!(meta.split_method.toString() in ["ilp", "random", "kahip"])) {
                 error("Dataset '${meta.id}': unknown split_method '${meta.split_method}' (known: ilp, random, kahip).")
@@ -251,7 +259,10 @@ workflow PPI_SPLITTING {
         // SAMPLE_NEGATIVES/TRAIN_BASELINE entirely, so the splits, BLAST hits, GO/species tables, and embeddings
         // must all be supplied precomputed.
         if (params.bias_only) {
-            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "go_annotations", "species", "blast_results"]
+            def required = ["train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis", "species", "blast_results"]
+            if (!params.ddi_mode) {
+                required << "go_annotations"
+            }
             def missing = required.findAll { k -> !f[k] }
             if (missing) {
                 error("--bias_only requires every dataset to supply ${required.join(', ')} (dataset '${meta.id}' is missing ${missing.join(', ')}).")
@@ -341,15 +352,18 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
+            // [] under --ddi_mode: a bias-only row has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
-            checked_ch.map { meta, f -> tuple(meta, f.species) }
+            checked_ch.map { meta, f -> tuple(meta, f.species) },
+            checked_ch.map { meta, f -> tuple(meta, []) }
         )
+        multiqc_report_ch = MULTIQC(bias.scatter.map { id, f -> f }.collect(), mqc_order_ch).report
 
         // Every emit is defined in both branches so its shape does not depend on the mode.
         instances_ch        = channel.empty()
         sequences_ch        = channel.empty()
         labelled_ch         = channel.empty()
-        multiqc_report_ch   = channel.empty()
+        labelled_inst_ch    = channel.empty()
         dropped_families_ch = channel.empty()
     } else {
         // Both emit the same channel names, so nothing downstream branches on DDI mode.
@@ -423,6 +437,9 @@ workflow PPI_SPLITTING {
             pos_val_ppis   = sel.val_ppis
             pos_test_ppis  = sel.test_ppis
             sorted_mqc     = sorted_mqc.mix(sel.mqc)
+            ddi_files_ch   = sel.ddi_files
+        } else {
+            ddi_files_ch = channel.empty()
         }
 
         def to_sampling = ['split', 'sampling']
@@ -430,6 +447,8 @@ workflow PPI_SPLITTING {
             expandSeeds(pos_train_ppis, ['sampling']), expandSeeds(pos_val_ppis, ['sampling']), expandSeeds(pos_test_ppis, ['sampling']),
             expandSeeds(data.species, to_sampling), expandSeeds(data.go_annotations, to_sampling),
             expandSeeds(candidate_network_ch, to_sampling),
+            // DDI mode only (empty in PPI mode)
+            expandSeeds(ddi_files_ch, ['sampling']), expandSeeds(data.instances, to_sampling),
             expandSeeds(negsets_ch, to_sampling)
         )
 
@@ -465,7 +484,8 @@ workflow PPI_SPLITTING {
                 bias = BIAS_DIAGNOSTICS(
                     neg_train, neg_val, neg_test_balanced, neg_test_realistic,
                     blast_out, baseline.embeddings,
-                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels)
+                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels),
+                    expandSeeds(data.cooccurrence, all_levels)
                 )
 
                 qc = QC(
@@ -481,16 +501,18 @@ workflow PPI_SPLITTING {
         instances_ch        = expandSeeds(data.instances, to_sampling)
         sequences_ch        = expandSeeds(data.sequences, to_sampling)
         labelled_ch         = neg.labelled
+        labelled_inst_ch    = neg.labelled_inst
         dropped_families_ch = data.dropped_families
     }
 
     emit:
     // negset is a tuple field, not a meta key: join these on `by: [0, 1]`.
-    // Under --bias_only every channel is empty.
+    // Under --bias_only every channel but multiqc_report is empty.
     instances        = instances_ch       // tuple(meta, instances.tsv); (meta, []) in PPI mode
     sequences        = sequences_ch       // tuple(meta, sequences.fasta)
     labelled         = labelled_ch        // tuple(meta, negset, label, csv) at family level
-    multiqc_report   = multiqc_report_ch  // path multiqc_report.html; empty under --split_only and --bias_only
+    labelled_inst    = labelled_inst_ch   // same, at domain-instance level; empty in PPI mode
+    multiqc_report   = multiqc_report_ch  // path multiqc_report.html; empty under --split_only
     dropped_families = dropped_families_ch  // tuple([id: "_shared"], tsv); at most one item, never join() it
 }
 

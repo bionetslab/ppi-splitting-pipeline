@@ -13,20 +13,23 @@ workflow BIAS_DIAGNOSTICS {
     test_realistic_ppis
     blast_out             // tuple(meta, path)
     embeddings
-    go_annotations_ch
+    go_annotations_ch     // tuple(meta, path_or_[])
     species_ch
+    cooccurrence_ch       // tuple(meta, path_or_[]); DDI mode only
 
     main:
-    // Whether to include "same_species" depends on each dataset's own
+    // Whether to include the taxon attributes depends on each dataset's own
     // species.tsv, so it's computed per-dataset here rather than with a
     // single run-wide collect().
-    attrs_ch = species_ch.map { meta, sp ->
+    // The GO and co-occurrence attributes need their file, which a --bias_only DDI row lacks.
+    // Names must match bias_analysis.py's ATTRIBUTES (its argparse choices).
+    attrs_ch = species_ch.join(go_annotations_ch).join(cooccurrence_ch).map { meta, sp, go, cooc ->
         def taxa = sp.splitCsv(header: true, sep: '\t').collect { it.taxon_id }.unique()
-        def attrs = ["sequence_similarity", "embedding_similarity",
-                     "functional_relatedness_BP", "functional_relatedness_MF",
-                     "functional_relatedness_CC", "self_interactions",
-                     "topology_shortcut"]
-        if (taxa.size() > 1) attrs << "same_species"
+        def attrs = ["sequence_similarity", "embedding_similarity", "self_interactions", "topology_shortcut"]
+        if (params.ddi_mode) attrs << "parent_degree"
+        if (go) attrs += ["functional_relatedness_BP", "functional_relatedness_MF", "functional_relatedness_CC"]
+        if (cooc) attrs << "domain_cooccurrence"
+        if (taxa.size() > 1) attrs += ["same_species", "taxon_shortcut"]
         tuple(meta, attrs)
     }.flatMap { meta, attrs -> attrs.collect { a -> tuple(meta, a) } }
 
@@ -37,7 +40,7 @@ workflow BIAS_DIAGNOSTICS {
         .join(test_realistic_ppis, by: [0, 1])
     // tuple(meta, negset, train, val, test_balanced, test_realistic)
 
-    // blast/embeddings/go/species are one-per-dataset; combine(by: 0) broadcasts
+    // blast/embeddings/go/species/cooccurrence are one-per-dataset; combine(by: 0) broadcasts
     // them to every (attribute, negative set) pair rather than a full cross-join.
     bias_inputs = negset_splits
         .combine(attrs_ch, by: 0)
@@ -46,6 +49,7 @@ workflow BIAS_DIAGNOSTICS {
         .combine(embeddings,        by: 0)
         .combine(go_annotations_ch, by: 0)
         .combine(species_ch,        by: 0)
+        .combine(cooccurrence_ch,   by: 0)
 
     bias = BIAS_ANALYSIS(bias_inputs)
 

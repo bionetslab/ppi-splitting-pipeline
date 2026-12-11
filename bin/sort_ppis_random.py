@@ -84,7 +84,7 @@ def main():
         split_results.append({"name": name, "n_ppis": len(rows), "n_proteins": len(proteins)})
 
     # Random splitting itself never discards a PPI, by construction.
-    write_mqc(split_results, args.id, n_ppis_discarded=0, n_no_sequence=len(ppis) - n)
+    write_mqc(split_results, args.id, n_ppis_discarded=0, n_no_sequence=len(ppis) - n, ddi=bool(members))
 
 
 if __name__ == "__main__":
