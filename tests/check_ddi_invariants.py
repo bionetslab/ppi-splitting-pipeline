@@ -8,7 +8,8 @@ Per dataset and negative set it checks that no family, clan or parent protein is
 two splits, every instance id matches its row's family and its own split's universe,
 no (family pair, label) has more than N examples, no instance pair carries
 both labels, and the universes are disjoint; across negative sets, that the positives
-are identical. For --leaky-ids datasets (split_method=random) the leak checks must fail.
+are identical. With --no-self-pairs no row may pair a family with itself.
+For --leaky-ids datasets (split_method=random) the leak checks must fail.
 Exits 1 on any failure.
 """
 
@@ -115,7 +116,7 @@ class Report:
         print(f"  [note] {text}")
 
 
-def check_dataset(dataset, path, instances_path, target, leaky, negset, files):
+def check_dataset(dataset, path, instances_path, target, leaky, negset, files, no_self_pairs=False):
     """Check one negative set of one dataset; returns (failures, {label: rows})."""
     shown = f"{dataset} [{negset}]" if negset else dataset
     print(f"\n== {shown}{'  (leaky baseline: leak-shaped checks are inverted)' if leaky else ''}")
@@ -170,6 +171,20 @@ def check_dataset(dataset, path, instances_path, target, leaky, negset, files):
     rep.check(not bad_parent, "every parent is in its own split's universe", f"{len(bad_parent)} outside")
     rep.check(not over, f"no (family pair, label) carries more than N={target} examples", ", ".join(over[:4]))
     rep.check(not both, "no instance pair carries both labels", f"{len(both)} do")
+
+    if no_self_pairs:
+        same_family = [
+            f"{lbl}:{r['family1']}" for lbl, table in labelled.items() for r in table if r["family1"] == r["family2"]
+        ]
+        rep.check(
+            not same_family, "no row pairs a family with itself", f"{len(same_family)} do, e.g. {same_family[:3]}"
+        )
+        same_parent = sum(
+            inst_parent[r["protein1"]] == inst_parent[r["protein2"]] and r["family1"] != r["family2"]
+            for table in labelled.values()
+            for r in table
+        )
+        rep.note(f"rows pairing two different families of one parent protein: {same_parent}")
 
     counts = ", ".join(f"{lbl}={len(labelled[lbl])}" for lbl in LABELS)
     rep.note(f"rows: {counts}; distinct family pairs: {len(all_pairs)}")
@@ -233,6 +248,7 @@ def main():
         default=[],
         help="ids of split_method=random datasets, whose leak-shaped invariants are inverted",
     )
+    ap.add_argument("--no-self-pairs", action="store_true", help="fail on any row whose two families are equal")
     ap.add_argument("--expect-datasets", nargs="*", default=[], help="dataset ids that must be present")
     args = ap.parse_args()
 
@@ -255,7 +271,7 @@ def main():
         tables = {}
         for negset in sorted(negsets):
             n_failed, labelled = check_dataset(
-                dataset, path, instances_path, args.examples_target, leaky, negset, negsets[negset]
+                dataset, path, instances_path, args.examples_target, leaky, negset, negsets[negset], args.no_self_pairs
             )
             failures += n_failed
             tables[negset] = labelled

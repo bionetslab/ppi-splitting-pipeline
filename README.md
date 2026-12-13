@@ -73,6 +73,10 @@ sampler restricted to the scored pairs in the row's `candidate_network` column, 
 A quoted comma list samples several negative sets on the same positive split; `test_realistic` is sampled once and
 shared by all of them. Such a row gets a `_<method>` suffix on its output files and MultiQC rows.
 
+| Column          | Default                     | Effect |
+|-----------------|-----------------------------|--------|
+| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a protein with itself from positives and negatives. Not with `--precomputed_split` or `--bias_only`. |
+
 Solvers and the Gurobi license are run-wide parameters, not samplesheet columns: `--ilp_solver`, `--neg_ilp_solver`, `--gurobi_license path/to/gurobi.lic`.
 
 ### Run the pipeline
@@ -111,6 +115,10 @@ random,data/ddis.csv,random,uniform,
 
 For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
 their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
+
+| Column          | Default                     | Effect |
+|-----------------|-----------------------------|--------|
+| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a Pfam family with itself from positives and negatives. Not with `--precomputed_split` or `--bias_only`. |
 
 ### Run the pipeline
 
@@ -249,6 +257,6 @@ workflow {
 - The datasets are checked just like samplesheet rows.
 - Also emitted: `out.sequences`, `out.multiqc_report` and, in DDI mode, `out.labelled_inst` (the same CSVs at
   domain-instance level).
-- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test` and `ddi_mode` as `Boolean` in your entry
-  script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
+- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test`, `no_self_pairs` and `ddi_mode` as `Boolean`
+  in your entry script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
   `"false"`, which counts as true.
