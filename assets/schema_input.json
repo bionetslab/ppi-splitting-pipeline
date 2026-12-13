@@ -191,6 +191,10 @@
       "split_seed": {
         "type": "integer",
         "description": "--precomputed_split only: the split seed the given splits were made with. Fixes meta.split_seed instead of expanding over split seeds, so --robustness_test can take one row per released split (same id, different split_seed)."
+      },
+      "no_self_pairs": {
+        "type": "boolean",
+        "errorMessage": "no_self_pairs must be true or false."
       }
     },
     "required": ["id"]

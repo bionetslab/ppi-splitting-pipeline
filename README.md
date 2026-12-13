@@ -56,6 +56,10 @@ shared by all of them. Such a row gets a `_<method>` suffix on its output files 
 For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
 their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
 
+| Column          | Default                    | Effect                                                                                 |
+|-----------------|----------------------------|----------------------------------------------------------------------------------------|
+| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of an entity with itself from positives and negatives; in DDI mode, pairs of a family with itself. Not with `--precomputed_split` or `--bias_only`. |
+
 Solvers and the Gurobi license are run-wide parameters, not samplesheet columns: `--ilp_solver`, `--neg_ilp_solver`, `--gurobi_license path/to/gurobi.lic`.
 
 ### Run the pipeline

@@ -39,6 +39,7 @@ class SamplingConfig:
     lambda_degree: float = 0.6
     lambda_taxon_pair: float = 0.0
     lambda_self_loop: float = 0.1
+    no_self_pairs: bool = False
     lambda_jaccard: float = 0.3
     solver: str = "auto"  # "auto" | "gurobi" | "scip" | "highs"
     time_limit: float = 3600
@@ -98,6 +99,9 @@ def parse_args(argv=None) -> argparse.Namespace:
         default="neg_sampling_ilp_residuals_mqc.tsv",
         help="Per-protein degree residual TSV, written only with --verbose",
     )
+    ap.add_argument(
+        "--no-self-pairs", action="store_true", help="exclude self pairs from the pool; sets --lambda-self-loop 0"
+    )
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
 
@@ -120,7 +124,8 @@ def config_from_args(args: argparse.Namespace) -> SamplingConfig:
     cfg = SamplingConfig(
         lambda_degree=args.lambda_degree,
         lambda_taxon_pair=args.lambda_taxon_pair,
-        lambda_self_loop=args.lambda_self_loop,
+        lambda_self_loop=0.0 if args.no_self_pairs else args.lambda_self_loop,
+        no_self_pairs=args.no_self_pairs,
         lambda_jaccard=args.lambda_jaccard,
         solver=args.solver,
         time_limit=args.time_limit,
@@ -333,6 +338,9 @@ def candidate_pool(
     extra = pos_pairs_from_rows(
         [r for r in all_pos_ppis if r["protein1"] in protein_to_idx and r["protein2"] in protein_to_idx], protein_to_idx
     )
+    if cfg.no_self_pairs:
+        diagonal = np.arange(len(protein_to_idx), dtype=np.int64)
+        extra = np.concatenate([extra, np.stack([diagonal, diagonal], axis=1)])
     required = min(n_neg, cfg.max_candidates)
     if candidate_network_path is not None:
         pos_pairs_set = {tuple(p) for p in pos_pairs.tolist()}

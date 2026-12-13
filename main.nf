@@ -8,6 +8,7 @@ params {
     bias_only: Boolean
     precomputed_split: Boolean
     robustness_test: Boolean
+    no_self_pairs: Boolean
     split_seed: Integer
     sampling_seed: Integer
     training_seed: Integer
@@ -58,6 +59,7 @@ include { BIAS_DIAGNOSTICS } from './subworkflows/bias_diagnostics'
 include { ROBUSTNESS }       from './subworkflows/robustness'
 include { expandSeeds }      from './functions/seeds'
 include { negsetNames }      from './functions/negsets'
+include { FILTER_SELF_PAIRS } from './processes/data_prep'
 
 include { mqcLabel }        from './functions/mqc_labels'
 
@@ -156,10 +158,16 @@ def buildDatasetsChannel() {
         "negative_sampling_method",
         "neg_ilp_time_limit", "neg_ilp_lambda_degree",
         "neg_ilp_lambda_taxon_pair", "neg_ilp_lambda_self_loop", "neg_ilp_lambda_jaccard",
-        "neg_ilp_pool_factor", "split_seed",
+        "neg_ilp_pool_factor", "split_seed", "no_self_pairs",
     ]
     // moduleDir, not projectDir: when included, projectDir is the embedding pipeline's.
     def rows = samplesheetToList(params.samplesheet, "${moduleDir}/assets/schema_input.json")
+    rows.each { r ->
+        def row_flag = r[fields.indexOf("no_self_pairs")]
+        if ((isGiven(row_flag) ? row_flag : params.no_self_pairs) && (params.bias_only || params.precomputed_split)) {
+            error("Dataset '${r[0]}': no_self_pairs can't be combined with --bias_only or --precomputed_split.")
+        }
+    }
 
     return channel.fromList(rows.withIndex()).map { rowList, rowIndex ->
         def row = [fields, rowList].transpose().collectEntries { k, v -> [(k): v] }
@@ -190,6 +198,7 @@ def buildDatasetsChannel() {
             neg_ilp_pool_factor      : isGiven(row.neg_ilp_pool_factor)       ? row.neg_ilp_pool_factor       : params.neg_ilp_pool_factor,
         ]
         if (isGiven(row.split_seed)) meta.split_seed = row.split_seed  // expandSeeds keeps it instead of expanding
+        if (isGiven(row.no_self_pairs) ? row.no_self_pairs : params.no_self_pairs) meta.no_self_pairs = true  // set only when true: keeps other tasks' hashes
         // An absent optional file is [], never null: a `path` input accepts [] but not null.
         def files = [
             samplesheet_index: rowIndex,
@@ -238,7 +247,7 @@ workflow PPI_SPLITTING {
     def prep = params.ddi_mode ? ["sequences", "species", "domain_instances"] : ["sequences", "go_annotations", "species"]
 
     // Validate every caller's datasets here, never rewrite meta: it is the join key.
-    checked_ch = datasets_ch.map { meta, f ->
+    validated_ch = datasets_ch.map { meta, f ->
         // Every mode except --bias_only/--precomputed_split reads the raw PPI CSV (DATA_PREP/
         // SPLIT_POSITIVES); those two never touch it, so ppis may be left blank there.
         if (!params.bias_only && !params.precomputed_split && !f.ppis) {
@@ -308,6 +317,17 @@ workflow PPI_SPLITTING {
         }
         tuple(meta, f)
     }
+
+    // no_self_pairs rows continue with self-pair-free ppis and candidate_network files.
+    self_pairs = validated_ch.branch { meta, f ->
+        drop: meta.no_self_pairs
+        keep: true
+    }
+    no_self = FILTER_SELF_PAIRS(self_pairs.drop.map { meta, f -> tuple(meta, f.ppis, f.candidate_network) })
+    checked_ch = self_pairs.keep.mix(
+        self_pairs.drop.join(no_self.ppis).join(no_self.candidate_network, remainder: true)
+            .map { meta, f, ppis, cand -> tuple(meta, f + [ppis: ppis, candidate_network: cand ?: []]) }
+    )
 
     ppis_ch = checked_ch.map { meta, f -> tuple(meta, f.ppis) }
 

@@ -31,6 +31,10 @@ def _positive_set(rows):
     return {sorted_pair(r["protein1"], r["protein2"]) for r in rows}
 
 
+def _self_pairs(pool, enabled):
+    return {(p, p) for p in pool} if enabled else set()
+
+
 def _stub_pool(rows):
     degree = defaultdict(int)
     for r in rows:
@@ -39,7 +43,7 @@ def _stub_pool(rows):
     return [p for p, d in degree.items() for _ in range(d)]
 
 
-def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42, exclude=frozenset()):
+def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42, exclude=frozenset(), no_self_pairs=False):
     """Sample ratio * len(rows) negatives.
 
     degree_weighted=True  uses a stub pool (protein appears degree(p) times),
@@ -47,10 +51,10 @@ def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42, exclude=froze
     degree_weighted=False draws endpoints uniformly at random.
     """
     rng = random.Random(seed)
-    positives = _positive_set(rows) | exclude
     if not rows:
         return []
     pool = _stub_pool(rows) if degree_weighted else sorted({p for r in rows for p in (r["protein1"], r["protein2"])})
+    positives = _positive_set(rows) | exclude | _self_pairs(pool, no_self_pairs)
     target = int(ratio * len(rows))
     negatives = set()
     for _ in range(target * 100):
@@ -101,6 +105,7 @@ def main():
     ap.add_argument(
         "--uniform", action="store_true", help="Draw negative endpoints uniformly at random instead of degree-weighted"
     )
+    ap.add_argument("--no-self-pairs", action="store_true", help="never sample a pair of a protein with itself")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
     args = ap.parse_args()
@@ -111,9 +116,15 @@ def main():
         ratio=args.ratio,
         degree_weighted=not args.uniform,
         seed=args.seed,
+        no_self_pairs=args.no_self_pairs,
         exclude=_positive_set([r for f in args.all_positives for r in read_ppis(f)]),
     )
     write_combined(rows, negs, args.output)
+    if len(negs) < int(args.ratio * len(rows)):
+        print(
+            f"Warning: {args.split_name}: found only {len(negs)} of {int(args.ratio * len(rows))} negatives",
+            file=sys.stderr,
+        )
     print(f"{args.split_name}: {len(rows)} positives → {len(negs)} negatives sampled", file=sys.stderr)
 
     write_neg_mqc(
