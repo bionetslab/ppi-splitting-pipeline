@@ -93,7 +93,7 @@ process EXPAND_NEGATIVES {
     // is staged under a fixed name -- see SAMPLE_NEGATIVES_DEGREE.
     tuple val(meta), val(split), val(negset), val(label), val(nsuffix),
           path(labelled, stageAs: 'labelled_in.csv'),
-          path(examples), path(candidate_examples), path(universe), path(reserve), path(fasta),
+          path(examples), path(candidate_examples), path(universe), path(fasta),
           path(instances)
 
     output:
@@ -107,7 +107,6 @@ process EXPAND_NEGATIVES {
         --examples           ${examples} \\
         --candidate-examples ${candidate_examples} \\
         --universe           ${universe} \\
-        --reserve            ${reserve} \\
         --instances          ${instances} \\
         --fasta              ${fasta} \\
         --output             ${label}${nsuffix}_instances.csv \\

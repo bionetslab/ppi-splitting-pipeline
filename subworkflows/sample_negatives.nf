@@ -27,7 +27,7 @@ workflow SAMPLE_NEGATIVES {
     species_ch              // tuple(meta, path)
     go_annotations_ch        // tuple(meta, path)
     candidate_network_ch      // tuple(meta, candidate_network_or_[])
-    ddi_files_ch               // tuple(meta, split, examples, cand_examples, universe, reserve, fasta)
+    ddi_files_ch               // tuple(meta, split, examples, cand_examples, universe, fasta)
     instances_ch                // tuple(meta, instances_or_[])
     negsets_ch                   // tuple(meta, [negset, ...])
 
@@ -109,7 +109,7 @@ workflow SAMPLE_NEGATIVES {
             }
             .combine(ddi_files_ch, by: [0, 1])
             .combine(instances_ch, by: 0)
-        // tuple(meta, split, negset, label, suffix, labelled, examples, cand_examples, universe, reserve, fasta, instances)
+        // tuple(meta, split, negset, label, suffix, labelled, examples, cand_examples, universe, fasta, instances)
 
         exp_out       = EXPAND_NEGATIVES(exp_inputs)
         inst_labelled = broadcastRealistic(exp_out.labelled, negsets_ch)

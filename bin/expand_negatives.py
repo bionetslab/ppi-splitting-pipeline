@@ -4,8 +4,7 @@ DDI mode: turn a family-level labelled CSV into domain-instance pairs.
 
 Positives reuse the instance pairs SELECT_EXAMPLES chose. Negatives reuse
 SELECT_EXAMPLES' candidate_network pairs where available; otherwise instance
-pairs are drawn from this split's protein universe, and, if that falls short,
-from its reserve of unclaimed proteins. Each negative pair's cap is drawn from
+pairs are drawn from this split's protein universe. Each negative pair's cap is drawn from
 the split's positive examples-per-DDI counts, so both classes get the same
 number of examples per family pair on average. Writes the instance-level
 labelled CSV and MultiQC tables.
@@ -83,10 +82,10 @@ def write_mqc(label, st, id_):
             "#     title: 'DDI Instance Expansion'\n"
             "Sample\tID\tPositive pairs\tPositive examples\tNegative pairs\tNegative examples\t"
             "Negative pairs full N\tNegative pairs partial\tNegative pairs dropped\t"
-            "From candidate_network\tExtended with unclaimed\n"
+            "From candidate_network\n"
             f"{sample}\t{id_}\t{st['pos_pairs']}\t{st['pos_examples']}\t{st['neg_pairs']}\t"
             f"{st['neg_examples']}\t{st['neg_full']}\t{st['neg_partial']}\t{st['neg_dropped']}\t"
-            f"{st['from_cand']}\t{st['extended']}\n"
+            f"{st['from_cand']}\n"
         )
 
 
@@ -100,11 +99,6 @@ def main():
         help="SELECT_EXAMPLES {split}_candidate_examples.csv -- pairs already claimed inside its ILP",
     )
     ap.add_argument("--universe", required=True, help="SELECT_EXAMPLES {split}_universe.txt")
-    ap.add_argument(
-        "--reserve",
-        required=True,
-        help="SELECT_EXAMPLES {split}_reserve.txt: this split's share of the unclaimed parent proteins",
-    )
     ap.add_argument("--instances", required=True, help="instances.tsv")
     ap.add_argument("--fasta", required=True, help="this split's instance FASTA")
     ap.add_argument("--output", required=True, help="output instance-level labelled CSV")
@@ -135,20 +129,18 @@ def main():
     for r in read_ppis(args.candidate_examples):
         cand_examples[sorted_pair(r["family1"], r["family2"])].append(r)
     universe = read_ids(args.universe)
-    share = read_ids(args.reserve)
 
     # Instances usable for a negative: in the split's FASTA and parented by an allowed protein.
     in_split = fasta_ids(args.fasta)
     from_universe = {i for i in in_split if parent_of[i] in universe}
-    from_extended = from_universe | {i for i in in_split if parent_of[i] in share}
     print(
         f"{label}: {len(pos_rows):,} positive and {len(neg_rows):,} negative family pairs; "
         f"{len(universe):,} proteins in the split universe -> {len(from_universe):,} usable "
-        f"instances ({len(share):,} unclaimed proteins in reserve)",
+        f"instances",
         file=sys.stderr,
     )
 
-    from_cand, extended, per_neg = 0, 0, []
+    from_cand, per_neg = 0, []
     # deficit_pick carries state across pairs, so fix the order.
     for row in sorted(neg_rows, key=lambda r: sorted_pair(r["protein1"], r["protein2"])):
         fam1, fam2 = row["protein1"], row["protein2"]
@@ -166,11 +158,6 @@ def main():
             from_cand += 1
         else:
             picked = deficit_pick(pair_candidates(fam1, fam2, members, from_universe), n, owed, random.Random(tag))
-            if len(picked) < n:
-                wider = deficit_pick(pair_candidates(fam1, fam2, members, from_extended), n, owed, random.Random(tag))
-                if len(wider) > len(picked):
-                    picked = wider
-                    extended += 1
         owed.subtract(x for pair in picked for x in pair)
         per_neg.append((len(picked), n))
         for a, b in picked:
@@ -190,13 +177,11 @@ def main():
         "neg_partial": sum(1 for k, n in per_neg if 0 < k < n),
         "neg_dropped": sum(1 for k, _ in per_neg if k == 0),
         "from_cand": from_cand,
-        "extended": extended,
     }
     print(
         f"  {n_pos_examples:,} positive and {n_neg_examples:,} negative examples "
         f"({st['neg_full']:,} negative pairs at full N, {st['neg_partial']:,} partial, "
-        f"{st['neg_dropped']:,} dropped; {from_cand:,} reused from candidate_network, "
-        f"{extended:,} needed the unclaimed reserve)",
+        f"{st['neg_dropped']:,} dropped; {from_cand:,} reused from candidate_network)",
         file=sys.stderr,
     )
     if target_ratio and abs(achieved_ratio - target_ratio) > 0.1 * target_ratio:
