@@ -59,6 +59,20 @@ def deficit_pick(cands, n, owed, rng):
     return sorted(picked)
 
 
+def usable_pairs(fam1, fam2, members, usable):
+    """How many instance pairs of (fam1, fam2) lie inside `usable`; self-interactions count (i, i)."""
+    n1 = len(members.get(fam1, frozenset()) & usable)
+    if fam1 == fam2:
+        return n1 * (n1 + 1) // 2
+    return n1 * len(members.get(fam2, frozenset()) & usable)
+
+
+def assign_quotas(pos_counts, n_pairs):
+    """Positive examples-per-DDI counts cycled to `n_pairs` entries, largest first."""
+    ranked = sorted(pos_counts, reverse=True)
+    return sorted((ranked[i % len(ranked)] for i in range(n_pairs)), reverse=True)
+
+
 def write_expanded(records, extras, path):
     """Write instance-pair rows with label, family pair and extras; an empty split keeps the full header."""
     fieldnames = BASE_COLUMNS + extras
@@ -123,8 +137,11 @@ def main():
         extras = [c for c in dict.fromkeys(header + examples.fieldnames) if c not in BASE_COLUMNS]
         records = [{**r, "label": 1} for r in examples]
     n_pos_examples = len(records)
-    pos_counts = sorted(Counter(sorted_pair(r["family1"], r["family2"]) for r in records).values())
-    owed = Counter(x for r in records for x in (r["protein1"], r["protein2"]))
+    pos_counts = list(Counter(sorted_pair(r["family1"], r["family2"]) for r in records).values())
+    ratio = len(neg_rows) / len(pos_rows) if pos_rows else 0.0
+    owed = Counter(
+        {x: ratio * n for x, n in Counter(x for r in records for x in (r["protein1"], r["protein2"])).items()}
+    )
     cand_examples = defaultdict(list)
     for r in read_ppis(args.candidate_examples):
         cand_examples[sorted_pair(r["family1"], r["family2"])].append(r)
@@ -140,13 +157,25 @@ def main():
         file=sys.stderr,
     )
 
-    from_cand, per_neg = 0, []
+    cap = {}
+    for row in neg_rows:
+        key = sorted_pair(row["protein1"], row["protein2"])
+        cap[key] = len(cand_examples[key]) if cand_examples.get(key) else usable_pairs(*key, members, from_universe)
+    # Largest quotas go to the pairs with most usable instance pairs; a pair's shortfall is carried to the next.
+    ordered = sorted(
+        neg_rows,
+        key=lambda r: (-cap[sorted_pair(r["protein1"], r["protein2"])], sorted_pair(r["protein1"], r["protein2"])),
+    )
+    quotas = assign_quotas(pos_counts, len(ordered)) if pos_counts else []
+    max_count = max(pos_counts, default=0)
+
+    from_cand, per_neg, carry = 0, [], 0
     # deficit_pick carries state across pairs, so fix the order.
-    for row in sorted(neg_rows, key=lambda r: sorted_pair(r["protein1"], r["protein2"])):
+    for row, quota in zip(ordered, quotas):
         fam1, fam2 = row["protein1"], row["protein2"]
         key = sorted_pair(fam1, fam2)
         extra = {k: v for k, v in row.items() if k in extras}
-        n = random.Random(f"{args.seed}:n:{key[0]}:{key[1]}").choice(pos_counts)
+        n = min(quota + carry, max_count)
         tag = f"{args.seed}:neg:{label}:{fam1}:{fam2}"
         reused = cand_examples.get(key)
         if reused:
@@ -158,8 +187,9 @@ def main():
             from_cand += 1
         else:
             picked = deficit_pick(pair_candidates(fam1, fam2, members, from_universe), n, owed, random.Random(tag))
+        carry += quota - len(picked)
         owed.subtract(x for pair in picked for x in pair)
-        per_neg.append((len(picked), n))
+        per_neg.append((len(picked), quota))
         for a, b in picked:
             records.append(dict(protein1=a, protein2=b, label=0, family1=fam1, family2=fam2, **extra))
     n_neg_examples = len(records) - n_pos_examples
