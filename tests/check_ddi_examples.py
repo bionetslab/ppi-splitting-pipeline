@@ -13,7 +13,6 @@ from select_examples import (
     Unit,
     component_partition,
     greedy_component,
-    partition_reserve,
     solve_selection,
 )
 from utils import diverse_pick, write_fasta, write_instances
@@ -33,15 +32,6 @@ class SelectionTests(unittest.TestCase):
         x, y, z = ("p1", "q1"), ("p2", "q2"), ("r", "s")
         for seed in range(10):
             self.assertIn(set(diverse_pick([x, y, z], 2, parents, random.Random(seed))), ({x, z}, {y, z}))
-
-        weights = {"train": 3, "val": 1, "test": 0}
-        unused = {str(i) for i in range(100)}
-        reserve = partition_reserve(unused, weights, 42, False)
-        self.assertFalse(reserve["test"])
-        self.assertGreater(len(reserve["train"]), len(reserve["val"]))
-        self.assertTrue(reserve["val"] and reserve["train"].isdisjoint(reserve["val"]))
-        self.assertEqual(reserve["train"] | reserve["val"], unused)
-        self.assertEqual(partition_reserve(unused, weights, 42, True), dict.fromkeys(weights, unused))
 
         for method in ("greedy", "SCIP"):
             units = [unit("train", "p1", "q1"), unit("val", "p2", "r")]
@@ -113,7 +103,7 @@ class SelectionTests(unittest.TestCase):
             Path("family_labels.csv").write_text("protein1,protein2,label,score\nA,B,1,7\n")
             expand = (
                 "--labelled family_labels.csv --examples train_examples.csv --candidate-examples train_candidate_examples.csv "
-                "--universe train_universe.txt --reserve train_reserve.txt --instances instances.tsv "
+                "--universe train_universe.txt --instances instances.tsv "
                 "--fasta train.fa --output labelled_instances.csv --split-name train --id fixed"
             )
             subprocess.run([sys.executable, BIN / "expand_negatives.py", *expand.split()], check=True)

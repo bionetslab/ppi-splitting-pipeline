@@ -5,8 +5,8 @@
 
 --results is a single dataset directory or the whole outdir (`_shared` is skipped).
 Per dataset and negative set it checks that no family, clan or parent protein is in
-two splits, every instance id matches its row's family and its own split's universe or
-reserve, no (family pair, label) has more than N examples, no instance pair carries
+two splits, every instance id matches its row's family and its own split's universe,
+no (family pair, label) has more than N examples, no instance pair carries
 both labels, and the universes are disjoint; across negative sets, that the positives
 are identical. For --leaky-ids datasets (split_method=random) the leak checks must fail.
 Exits 1 on any failure.
@@ -138,11 +138,7 @@ def check_dataset(dataset, path, instances_path, target, leaky, negset, files):
         return rep.failures, labelled
     rep.check(True, "all four labelled instance tables present")
 
-    # Each split may only draw from its own share of the reserve.
-    universes, reserves = {}, {}
-    for split in ("train", "val", "test"):
-        universes[split] = read_ids(os.path.join(path, "examples", f"{split}_universe.txt"))
-        reserves[split] = read_ids(os.path.join(path, "examples", f"{split}_reserve.txt"))
+    universes = {s: read_ids(os.path.join(path, "examples", f"{s}_universe.txt")) for s in ("train", "val", "test")}
 
     bad_family, bad_parent, over, both = [], [], [], []
     fam_by_split, clan_by_split, parents_by_split = defaultdict(set), defaultdict(set), defaultdict(set)
@@ -160,7 +156,7 @@ def check_dataset(dataset, path, instances_path, target, leaky, negset, files):
                     continue
                 parent = inst_parent[iid]
                 parents_by_split[split].add(parent)
-                if parent not in universes[split] and parent not in reserves[split]:
+                if parent not in universes[split]:
                     bad_parent.append(f"{lbl}:{parent}")
                 fam_by_split[split].add(row[fam_col])
                 clan_by_split[split].add(fam_clan[row[fam_col]])
@@ -171,11 +167,7 @@ def check_dataset(dataset, path, instances_path, target, leaky, negset, files):
         all_pairs |= {(f1, f2) for f1, f2, _ in per_pair}
 
     rep.check(not bad_family, "every id is an instance of the family its row declares", f"{len(bad_family)} bad")
-    rep.check(
-        not bad_parent,
-        "every parent is in its own split's universe or its own share of the reserve",
-        f"{len(bad_parent)} outside",
-    )
+    rep.check(not bad_parent, "every parent is in its own split's universe", f"{len(bad_parent)} outside")
     rep.check(not over, f"no (family pair, label) carries more than N={target} examples", ", ".join(over[:4]))
     rep.check(not both, "no instance pair carries both labels", f"{len(both)} do")
 
