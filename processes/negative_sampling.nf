@@ -112,6 +112,7 @@ process EXPAND_NEGATIVES {
         --output             ${label}${nsuffix}_instances.csv \\
         --split-name         ${label} \\
         --seed               ${meta.sampling_seed} \\
-        --id                 ${mqcLabel(meta, negset)}
+        --id                 ${mqcLabel(meta, negset)} \\
+        ${meta.split_method == 'random' || label == 'test_realistic' ? '--no-instance-balance' : ''}
     """
 }

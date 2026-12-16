@@ -119,6 +119,11 @@ def main():
     ap.add_argument("--split-name", required=True, help="train | val | test_balanced | test_realistic")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
+    ap.add_argument(
+        "--no-instance-balance",
+        action="store_true",
+        help="draw each negative pair's count from the positive counts and pick its instance pairs at random",
+    )
     args = ap.parse_args()
 
     label = args.split_name
@@ -175,7 +180,6 @@ def main():
         fam1, fam2 = row["protein1"], row["protein2"]
         key = sorted_pair(fam1, fam2)
         extra = {k: v for k, v in row.items() if k in extras}
-        n = min(quota + carry, max_count)
         tag = f"{args.seed}:neg:{label}:{fam1}:{fam2}"
         reused = cand_examples.get(key)
         if reused:
@@ -183,12 +187,17 @@ def main():
                 (r["protein1"], r["protein2"]) if r["family1"] == fam1 else (r["protein2"], r["protein1"])
                 for r in reused
             ]
-            picked = deficit_pick(cands, n, owed, random.Random(tag))
             from_cand += 1
         else:
-            picked = deficit_pick(pair_candidates(fam1, fam2, members, from_universe), n, owed, random.Random(tag))
-        carry += quota - len(picked)
-        owed.subtract(x for pair in picked for x in pair)
+            cands = pair_candidates(fam1, fam2, members, from_universe)
+        if args.no_instance_balance:
+            rng = random.Random(tag)
+            quota = rng.choice(sorted(pos_counts))
+            picked = sorted(rng.sample(sorted(cands), min(quota, len(cands))))
+        else:
+            picked = deficit_pick(cands, min(quota + carry, max_count), owed, random.Random(tag))
+            carry += quota - len(picked)
+            owed.subtract(x for pair in picked for x in pair)
         per_neg.append((len(picked), quota))
         for a, b in picked:
             records.append(dict(protein1=a, protein2=b, label=0, family1=fam1, family2=fam2, **extra))
