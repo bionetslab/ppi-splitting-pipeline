@@ -177,8 +177,7 @@ def main():
     from_cand, per_neg, carry = 0, [], 0
     # deficit_pick carries state across pairs, so fix the order.
     for row, quota in zip(ordered, quotas):
-        fam1, fam2 = row["protein1"], row["protein2"]
-        key = sorted_pair(fam1, fam2)
+        fam1, fam2 = key = sorted_pair(row["protein1"], row["protein2"])
         extra = {k: v for k, v in row.items() if k in extras}
         tag = f"{args.seed}:neg:{label}:{fam1}:{fam2}"
         reused = cand_examples.get(key)
@@ -190,14 +189,13 @@ def main():
             from_cand += 1
         else:
             cands = pair_candidates(fam1, fam2, members, from_universe)
+        n = min(quota + carry, max_count)
         if args.no_instance_balance:
-            rng = random.Random(tag)
-            quota = rng.choice(sorted(pos_counts))
-            picked = sorted(rng.sample(sorted(cands), min(quota, len(cands))))
+            picked = sorted(random.Random(tag).sample(sorted(cands), min(n, len(cands))))
         else:
-            picked = deficit_pick(cands, min(quota + carry, max_count), owed, random.Random(tag))
-            carry += quota - len(picked)
+            picked = deficit_pick(cands, n, owed, random.Random(tag))
             owed.subtract(x for pair in picked for x in pair)
+        carry += quota - len(picked)
         per_neg.append((len(picked), quota))
         for a, b in picked:
             records.append(dict(protein1=a, protein2=b, label=0, family1=fam1, family2=fam2, **extra))
