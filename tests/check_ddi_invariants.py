@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the invariants a DDI-mode run must satisfy, over a published results tree.
 
-    python tools/check_ddi_invariants.py --results results/results_test_ddi
+    python tests/check_ddi_invariants.py --results results/results_test_ddi
 
 --results is a single dataset directory or the whole outdir (`_shared` is skipped).
 Per dataset and negative set it checks that no family, clan or parent protein is in
@@ -233,6 +233,7 @@ def main():
         default=[],
         help="ids of split_method=random datasets, whose leak-shaped invariants are inverted",
     )
+    ap.add_argument("--expect-datasets", nargs="*", default=[], help="dataset ids that must be present")
     args = ap.parse_args()
 
     datasets = find_datasets(args.results)
@@ -240,6 +241,9 @@ def main():
         sys.exit(f"No dataset with *_instances.csv found under {args.results} -- is this a DDI-mode run?")
 
     failures = 0
+    for dataset in sorted(set(args.expect_datasets) - {d for d, _ in datasets}):
+        print(f"\n== {dataset}\n  [FAIL] expected dataset not found")
+        failures += 1
     for dataset, path in datasets:
         instances_path = find_instances(path, args.instances)
         if not instances_path:
