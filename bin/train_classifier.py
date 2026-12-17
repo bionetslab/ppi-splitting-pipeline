@@ -12,6 +12,8 @@ evaluated on both test sets.
 
 DDI mode (CSV carries family1/family2): rows are domain-instance pairs, and the
 predictions are additionally averaged per family pair and scored in a second table.
+The config is then picked by the family-level val AUROC, so family pairs with many
+sampled instance pairs do not dominate the choice.
 """
 
 import argparse
@@ -81,6 +83,14 @@ def aggregate_families(y_true, y_prob, fam_pairs):
     return y, prob
 
 
+def val_auroc(clf, X_val, y_val, val_fams, val_kept):
+    """Val AUROC per example, or per (family pair, label) when val_fams is given."""
+    prob = clf.predict_proba(X_val)[:, 1]
+    if val_fams is None:
+        return roc_auc_score(y_val, prob)
+    return roc_auc_score(*aggregate_families(y_val, prob, [val_fams[i] for i in val_kept]))
+
+
 def write_mqc(results, id_, family=False):
     """One table per test split (test_balanced / test_realistic), each
     merging across datasets -- keeps either table from getting cluttered
@@ -88,12 +98,10 @@ def write_mqc(results, id_, family=False):
     sets."""
     cols = ["auroc", "auprc", "f1", "mcc", "precision", "recall", "accuracy"]
     description = (
-        "The same predictions as the example-level table for this split, averaged "
-        "over the domain-instance examples of each DDI and scored per Pfam family pair. Example "
-        "level asks whether an instance pair can be called, family level whether the interaction can."
+        "Predictions averaged over each DDIs instance pairs, scored per domain family pair"
         if family
-        else "RandomForest classifier. Hyperparameters tuned on val AUROC (3 configs: max_depth 5/10/30, "
-        "max_samples 0.2), then retrained on train+val."
+        else "RandomForest classifier. Hyperparameters tuned on val AUROC, per family pair in DDI mode "
+        "(3 configs: max_depth 5/10/30, max_samples 0.2), then retrained on train+val."
     )
     ddi_header = "#     DDIs:       {description: 'Family pairs scored', format: '{:,.0f}'}\n" if family else ""
     for name, metrics, *counts in results:
@@ -155,7 +163,8 @@ def train_and_evaluate(train, val, test_balanced, test_realistic, embeddings, se
     val_pairs, y_val = read_labelled_csv(val)
 
     X_train, y_train, _ = build_X(train_pairs, y_train, embeddings)
-    X_val, y_val, _ = build_X(val_pairs, y_val, embeddings)
+    X_val, y_val, val_kept = build_X(val_pairs, y_val, embeddings)
+    val_fams = read_family_pairs(val)
 
     # Hyperparameter search on val AUROC; an empty val split falls back to the first config.
     if len(X_val) == 0:
@@ -167,8 +176,8 @@ def train_and_evaluate(train, val, test_balanced, test_realistic, embeddings, se
         for cfg in HP_CONFIGS:
             clf = RandomForestClassifier(**cfg, random_state=seed, n_jobs=-1)
             clf.fit(X_train, y_train)
-            auroc = roc_auc_score(y_val, clf.predict_proba(X_val)[:, 1])
-            print(f"  {cfg}  →  val AUROC {auroc:.4f}", file=sys.stderr)
+            auroc = val_auroc(clf, X_val, y_val, val_fams, val_kept)
+            print(f"  {cfg}  →  val AUROC{'' if val_fams is None else ' per family pair'} {auroc:.4f}", file=sys.stderr)
             if auroc > best_auroc:
                 best_auroc, best_cfg = auroc, cfg
 

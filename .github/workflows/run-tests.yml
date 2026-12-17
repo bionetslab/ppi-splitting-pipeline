@@ -143,7 +143,7 @@ jobs:
 
       - name: Run DDI test profile
         run: >-
-          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+          pixi run -e test nextflow run main.nf -profile test_ddi -ansi-log false
 
       - name: Check fetched domains
         run: |
@@ -242,7 +242,7 @@ jobs:
 
       - name: Run DDI --${{ matrix.mode }}
         run: >-
-          pixi run -e test nextflow run main.nf -profile test,test_ddi -ansi-log false
+          pixi run -e test nextflow run main.nf -profile test_ddi -ansi-log false
           --${{ matrix.mode }}
           --samplesheet assets/samplesheet_test_ddi_${{ matrix.mode }}.csv
           --outdir results/results_test_ddi_${{ matrix.mode }}
