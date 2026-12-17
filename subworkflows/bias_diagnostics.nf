@@ -1,4 +1,4 @@
-include { BIAS_ANALYSIS; COLLECT_BIAS } from '../processes/qc'
+include { BIAS_ANALYSIS; COLLECT_BIAS; DEGREE_RATIO_PLOT } from '../processes/qc'
 include { mqcLabel } from '../functions/mqc_labels'
 
 // Runs BIAS_ANALYSIS for every attribute applicable to each dataset and
@@ -15,6 +15,7 @@ workflow BIAS_DIAGNOSTICS {
     embeddings
     go_annotations_ch     // tuple(meta, path_or_[])
     species_ch
+    mqc_order             // comma-joined display labels, in report order
 
     main:
     // Whether to include "same_species" depends on each dataset's own
@@ -61,6 +62,20 @@ workflow BIAS_DIAGNOSTICS {
     }
     scatter = COLLECT_BIAS(bias_by_negset.groupTuple())
 
+    // ADR 0016: one run-wide degree-ratio section in DDI mode; --bias_only publishes no report.
+    degree_ratio = channel.empty()
+    if (params.ddi_mode && !params.bias_only) {
+        by_label = negset_splits
+            .map { meta, negset, train, val, tb, tr -> [mqcLabel(meta, negset), [train, val, tb, tr]] }
+            .toSortedList { a, b -> a[0] <=> b[0] }  // arrival order would change the task hash
+        degree_ratio = DEGREE_RATIO_PLOT(
+            by_label.map { items -> items.collect { it[0] } },
+            by_label.map { items -> items.collectMany { it[1] } },
+            mqc_order
+        ).mqc
+    }
+
     emit:
-    scatter = scatter.mqc   // tuple(display label, bias_scatter_mqc.html)
+    scatter      = scatter.mqc   // tuple(display label, bias_scatter_mqc.html)
+    degree_ratio = degree_ratio  // tuple("degree_ratio", degree_ratio_mqc.html); empty in PPI mode and under --bias_only
 }

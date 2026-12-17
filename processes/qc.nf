@@ -47,6 +47,32 @@ process COLLECT_BIAS {
     """
 }
 
+// DDI mode, run-wide: one manifest row per (dataset, negative set) label; every label
+// brings its four split CSVs in SPLITS order, so files[4*i .. 4*i+3] belong to labels[i].
+process DEGREE_RATIO_PLOT {
+    tag "degree_ratio"
+
+    input:
+    val  labels
+    path files, stageAs: "?/*"
+    val  mqc_order  // comma-joined display labels, in report order
+
+    output:
+    tuple val("degree_ratio"), path("degree_ratio_mqc.html"), emit: mqc
+
+    script:
+    def rows = [labels, files.collate(4)].transpose().collect { l, fs -> ([l] + fs).join(' ') }.join(' ')
+    """
+    printf '%s %s %s %s %s\\n' ${rows} > manifest.txt
+    plot_degree_ratio.py --manifest manifest.txt --mqc-order '${mqc_order}'
+    """
+
+    stub:
+    """
+    touch degree_ratio_mqc.html
+    """
+}
+
 // `id` (meta.id) is the publishDir component, `label` the MultiQC display label;
 // they differ for a row with several negative sets.
 process SIMILARITY_HEATMAP {

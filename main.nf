@@ -328,7 +328,7 @@ workflow PPI_SPLITTING {
     // tuple(meta, candidate_network or [])
     candidate_network_ch = prepared_ch.map { meta, negsets, cand, rowIndex -> tuple(meta, cand) }
 
-    // One comma-joined report order string; only MULTIQC takes it, so it stays out of other task hashes.
+    // One comma-joined report order string; only MULTIQC and DEGREE_RATIO_PLOT take it, so it stays out of other task hashes.
     mqc_order_ch = prepared_ch
         .map { meta, negsets, cand, rowIndex -> tuple(rowIndex, negsets.collect { ns -> mqcLabel(meta, ns) }) }
         .collect(flat: false)
@@ -346,7 +346,8 @@ workflow PPI_SPLITTING {
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
             // [] under --ddi_mode, which has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
-            checked_ch.map { meta, f -> tuple(meta, f.species) }
+            checked_ch.map { meta, f -> tuple(meta, f.species) },
+            mqc_order_ch
         )
 
         // Every emit is defined in both branches so its shape does not depend on the mode.
@@ -475,11 +476,12 @@ workflow PPI_SPLITTING {
                 bias = BIAS_DIAGNOSTICS(
                     neg_train, neg_val, neg_test_balanced, neg_test_realistic,
                     blast_out, baseline.embeddings,
-                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels)
+                    expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels),
+                    mqc_order_ch
                 )
 
                 qc = QC(
-                    bias.scatter, blast_out,
+                    bias.scatter.mix(bias.degree_ratio), blast_out,
                     train_fasta, val_fasta, test_fasta,
                     sorted_mqc, nr_mqc, neg.mqc, baseline.mqc,
                     mqc_order_ch
