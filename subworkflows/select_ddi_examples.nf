@@ -26,10 +26,20 @@ workflow SELECT_DDI_EXAMPLES {
 
     sel = SELECT_EXAMPLES(sel_inputs, gurobi_license_ch)
 
+    // Keyed (meta, split) for SAMPLE_NEGATIVES' combine(by: [0, 1]), which
+    // broadcasts the test entry to both test_balanced and test_realistic.
+    ddi_files = sel.train_examples.join(sel.train_candidates).join(sel.train_universe).join(fasta_train)
+            .map { meta, ex, cand, uni, fa -> tuple(meta, "train", ex, cand, uni, fa) }
+        .mix(sel.val_examples.join(sel.val_candidates).join(sel.val_universe).join(fasta_val)
+            .map { meta, ex, cand, uni, fa -> tuple(meta, "val", ex, cand, uni, fa) })
+        .mix(sel.test_examples.join(sel.test_candidates).join(sel.test_universe).join(fasta_test)
+            .map { meta, ex, cand, uni, fa -> tuple(meta, "test", ex, cand, uni, fa) })
+
     emit:
     // SELECT_EXAMPLES drops DDIs left with zero examples.
     train_ppis = sel.train_ppis
     val_ppis   = sel.val_ppis
     test_ppis  = sel.test_ppis
+    ddi_files  = ddi_files  // tuple(meta, split, examples, candidate_examples, universe, fasta)
     mqc        = sel.mqc
 }

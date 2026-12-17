@@ -350,6 +350,7 @@ workflow PPI_SPLITTING {
         sequences_ch        = channel.empty()
         labelled_ch         = channel.empty()
         multiqc_report_ch   = channel.empty()
+        labelled_inst_ch    = channel.empty()
         dropped_families_ch = channel.empty()
     } else {
         // Both emit the same channel names, so nothing downstream branches on DDI mode.
@@ -423,6 +424,9 @@ workflow PPI_SPLITTING {
             pos_val_ppis   = sel.val_ppis
             pos_test_ppis  = sel.test_ppis
             sorted_mqc     = sorted_mqc.mix(sel.mqc)
+            ddi_files_ch   = sel.ddi_files
+        } else {
+            ddi_files_ch = channel.empty()
         }
 
         def to_sampling = ['split', 'sampling']
@@ -430,6 +434,8 @@ workflow PPI_SPLITTING {
             expandSeeds(pos_train_ppis, ['sampling']), expandSeeds(pos_val_ppis, ['sampling']), expandSeeds(pos_test_ppis, ['sampling']),
             expandSeeds(data.species, to_sampling), expandSeeds(data.go_annotations, to_sampling),
             expandSeeds(candidate_network_ch, to_sampling),
+            // DDI mode only (empty in PPI mode)
+            expandSeeds(ddi_files_ch, ['sampling']), expandSeeds(data.instances, to_sampling),
             expandSeeds(negsets_ch, to_sampling)
         )
 
@@ -481,6 +487,7 @@ workflow PPI_SPLITTING {
         instances_ch        = expandSeeds(data.instances, to_sampling)
         sequences_ch        = expandSeeds(data.sequences, to_sampling)
         labelled_ch         = neg.labelled
+        labelled_inst_ch    = neg.labelled_inst
         dropped_families_ch = data.dropped_families
     }
 
@@ -490,6 +497,7 @@ workflow PPI_SPLITTING {
     instances        = instances_ch       // tuple(meta, instances.tsv); (meta, []) in PPI mode
     sequences        = sequences_ch       // tuple(meta, sequences.fasta)
     labelled         = labelled_ch        // tuple(meta, negset, label, csv) at family level
+    labelled_inst    = labelled_inst_ch   // same, at domain-instance level; empty in PPI mode
     multiqc_report   = multiqc_report_ch  // path multiqc_report.html; empty under --split_only and --bias_only
     dropped_families = dropped_families_ch  // tuple([id: "_shared"], tsv); at most one item, never join() it
 }
