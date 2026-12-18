@@ -39,6 +39,7 @@ process FETCH_DOMAIN_META {
     tuple val(meta), path("sequences.fasta"),        emit: sequences
     tuple val(meta), path("species.tsv"),            emit: species
     tuple val(meta), path("instances.tsv"),          emit: instances
+    tuple val(meta), path("cooccurrence.tsv"),       emit: cooccurrence
     // Always written, header-only when nothing was dropped.
     tuple val(meta), path("dropped_families.tsv"),   emit: dropped_families
 
@@ -58,6 +59,26 @@ process FETCH_DOMAIN_META {
         ${clans_arg} \\
         ${regions_arg} \\
         ${dat_arg}
+    """
+}
+
+// DDI mode: GO annotations per Pfam family, for the ILP sampler's Jaccard term and the GO bias attributes.
+process PFAM2GO {
+    publishDir(path: "${params.outdir}/_shared/data", mode: 'copy')
+    label 'error_retry'
+
+    input:
+    path pfam2go  // local pfam2go, or [] to download it
+    path go_obo   // local go-basic.obo, or [] to download it
+
+    output:
+    path "go_annotations.tsv"
+
+    script:
+    def pfam2go_arg = pfam2go ? "--pfam2go ${shellQuote(pfam2go)}" : ''
+    def obo_arg     = go_obo  ? "--go-obo ${shellQuote(go_obo)}"   : ''
+    """
+    pfam2go.py ${pfam2go_arg} ${obo_arg}
     """
 }
 

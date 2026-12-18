@@ -225,6 +225,9 @@ workflow PPI_SPLITTING {
             error("--${k} is the String '${params[k]}'; declare it Boolean in the entry script's params block.")
         }
     }
+    if (params.split_only && params.bias_only) {
+        error("--split_only and --bias_only are mutually exclusive.")
+    }
     if (params.robustness_test && (params.split_only || params.bias_only)) {
         error("--robustness_test needs the full pipeline and can't be combined with --split_only or --bias_only.")
     }
@@ -242,6 +245,10 @@ workflow PPI_SPLITTING {
             error("Dataset '${meta.id}' supplies no ppis file, which every mode except --bias_only and --precomputed_split reads.")
         }
         if (!params.bias_only) {
+            def missing = prep.findAll { k -> !f[k] }
+            if (!params.split_only && !params.precomputed_split && missing && missing.size() < prep.size()) {
+                error("Row '${meta.id}' supplies ${(prep - missing).join(', ')} but not ${missing.join(', ')}: give all three or none (none fetches them from ${params.ddi_mode ? 'Pfam' : 'UniProt'}).")
+            }
             checkSplitFractions(meta)
             if (!(meta.split_method.toString() in ["ilp", "random", "kahip"])) {
                 error("Dataset '${meta.id}': unknown split_method '${meta.split_method}' (known: ilp, random, kahip).")
@@ -344,9 +351,10 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
-            // [] under --ddi_mode, which has no GO table; BIAS_ANALYSIS drops the flag.
+            // [] under --ddi_mode: a bias-only row has no GO table; BIAS_ANALYSIS drops the flag.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
             checked_ch.map { meta, f -> tuple(meta, f.species) },
+            checked_ch.map { meta, f -> tuple(meta, []) },
             mqc_order_ch
         )
 
@@ -477,6 +485,7 @@ workflow PPI_SPLITTING {
                     neg_train, neg_val, neg_test_balanced, neg_test_realistic,
                     blast_out, baseline.embeddings,
                     expandSeeds(data.go_annotations, all_levels), expandSeeds(data.species, all_levels),
+                    expandSeeds(data.cooccurrence, all_levels),
                     mqc_order_ch
                 )
 
