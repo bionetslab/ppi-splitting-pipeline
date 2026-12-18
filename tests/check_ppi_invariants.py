@@ -9,6 +9,7 @@ two test sets share no protein, no split repeats a pair, no pair carries both la
 negative is a known positive, and every split has abs(#neg - ratio * #pos) <=
 max(1, 0.05 * ratio * #pos), with ratio 1 for train, val and test_balanced and
 --realistic-ratio for test_realistic. Across negative sets the positives must be identical.
+With --no-self-pairs no row may have protein1 == protein2.
 For --leaky-ids datasets (split_method=random) the node-disjointness check must fail, which
 proves the check can fail. Prints JSON; exits 1 on any failure.
 """
@@ -51,7 +52,7 @@ def check_ratio(rows, split, ratio):
     return []
 
 
-def check_set(rows, realistic_ratio, leaky):
+def check_set(rows, realistic_ratio, leaky, no_self_pairs=False):
     """Return (failures, leaked_pairs) for one negative set's {split: rows}."""
     fails = []
     nodes = {s: {p for r in rows[s] for p in r[:2]} for s in SPLITS}
@@ -81,6 +82,10 @@ def check_set(rows, realistic_ratio, leaky):
     }
     if both:
         fails.append(f"{len(both)} pairs carry both labels")
+    if no_self_pairs:
+        selfs = [(s, r) for s in SPLITS for r in rows[s] if r[0] == r[1]]
+        if selfs:
+            fails.append(f"{len(selfs)} self pairs, e.g. {selfs[0]}")
     for s in SPLITS:
         fails += check_ratio(rows[s], s, realistic_ratio if s == "test_realistic" else 1)
     return fails, leaks
@@ -91,6 +96,7 @@ def main():
     ap.add_argument("--results", required=True, type=Path)
     ap.add_argument("--leaky-ids", nargs="*", default=[])
     ap.add_argument("--realistic-ratio", type=int, default=10)
+    ap.add_argument("--no-self-pairs", action="store_true", help="fail on any row with protein1 == protein2")
     ap.add_argument("--expect-datasets", nargs="*", default=[], help="dataset ids that must be present")
     args = ap.parse_args()
 
@@ -114,7 +120,7 @@ def main():
                 ok = False
                 continue
             rows = {s: read_split(p) for s, p in paths.items()}
-            fails, leaks = check_set(rows, args.realistic_ratio, d.name in args.leaky_ids)
+            fails, leaks = check_set(rows, args.realistic_ratio, d.name in args.leaky_ids, args.no_self_pairs)
             positives[name] = {s: {r[:2] for r in rows[s] if r[2] == "1"} for s in SPLITS}
             entry[name or "default"] = {"failures": fails, "shared_proteins": leaks}
             ok &= not fails

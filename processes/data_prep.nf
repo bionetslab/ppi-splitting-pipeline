@@ -39,6 +39,7 @@ process FETCH_DOMAIN_META {
     tuple val(meta), path("sequences.fasta"),        emit: sequences
     tuple val(meta), path("species.tsv"),            emit: species
     tuple val(meta), path("instances.tsv"),          emit: instances
+    tuple val(meta), path("cooccurrence.tsv"),       emit: cooccurrence
     // Always written, header-only when nothing was dropped.
     tuple val(meta), path("dropped_families.tsv"),   emit: dropped_families
 
@@ -58,6 +59,26 @@ process FETCH_DOMAIN_META {
         ${clans_arg} \\
         ${regions_arg} \\
         ${dat_arg}
+    """
+}
+
+// DDI mode: GO annotations per Pfam family, for the ILP sampler's Jaccard term and the GO bias attributes.
+process PFAM2GO {
+    publishDir(path: "${params.outdir}/_shared/data", mode: 'copy')
+    label 'error_retry'
+
+    input:
+    path pfam2go  // local pfam2go, or [] to download it
+    path go_obo   // local go-basic.obo, or [] to download it
+
+    output:
+    path "go_annotations.tsv"
+
+    script:
+    def pfam2go_arg = pfam2go ? "--pfam2go ${shellQuote(pfam2go)}" : ''
+    def obo_arg     = go_obo  ? "--go-obo ${shellQuote(go_obo)}"   : ''
+    """
+    pfam2go.py ${pfam2go_arg} ${obo_arg}
     """
 }
 
@@ -114,5 +135,25 @@ process SUBSET_FETCHED_DATA {
         ${instances_arg} \\
         --out_species species.tsv \\
         --out_lengths lengths.tsv
+    """
+}
+
+// no_self_pairs: drops protein1 == protein2 rows from a dataset's ppis and candidate_network.
+process FILTER_SELF_PAIRS {
+    tag "${meta.id}"
+
+    input:
+    // Staged under fixed names: an input called ppis_no_self.csv would otherwise be overwritten by its own output.
+    tuple val(meta), path(ppis, stageAs: 'ppis_in.csv'), path(candidate_network, stageAs: 'candidate_network_in.csv')  // candidate_network: [] if none
+
+    output:
+    tuple val(meta), path("ppis_no_self.csv"), emit: ppis
+    tuple val(meta), path("candidate_network_no_self.csv"), emit: candidate_network, optional: true
+
+    script:
+    def cand_cmd = candidate_network ? "filter_self_pairs.py ${candidate_network} candidate_network_no_self.csv" : ''
+    """
+    filter_self_pairs.py ${ppis} ppis_no_self.csv
+    ${cand_cmd}
     """
 }
