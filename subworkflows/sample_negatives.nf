@@ -1,5 +1,6 @@
 include { SAMPLE_NEGATIVES_DEGREE; SAMPLE_NEGATIVES_ILP; EXPAND_NEGATIVES } from '../processes/negative_sampling'
 include { negsetSuffix } from '../functions/negsets'
+include { gurobiLicenseFile } from '../functions/gurobi_license'
 
 // Re-emit the one test_realistic item under every negative set of the row. Every
 // set samples it uniformly with the same seed, so it is sampled once, unsuffixed.
@@ -30,6 +31,7 @@ workflow SAMPLE_NEGATIVES {
     ddi_files_ch               // tuple(meta, split, examples, cand_examples, universe, fasta)
     instances_ch                // tuple(meta, instances_or_[])
     negsets_ch                   // tuple(meta, [negset, ...])
+    all_positives_ch              // tuple(meta, path or [paths]), every known positive
 
     main:
     // One channel, one process: each (meta, negset, label) item becomes its own
@@ -67,9 +69,7 @@ workflow SAMPLE_NEGATIVES {
         default: true
     }
 
-    neg_gurobi_license_ch = params.gurobi_license
-        ? channel.value(file(params.gurobi_license, checkIfExists: true))
-        : channel.value([])
+    neg_gurobi_license_ch = channel.value(gurobiLicenseFile(params.gurobi_license))
 
     // species/go_annotations/candidate_network are one-per-dataset;
     // combine(by: 0) broadcasts each dataset's single file to every one
@@ -82,7 +82,7 @@ workflow SAMPLE_NEGATIVES {
         .map { meta, negset, label, suffix, f, ratio, species, go, cand ->
             tuple(meta, negset, label, suffix, f, ratio, species, go, negset == "ilp_candidates" ? cand : [])
         }
-    ilp_out = SAMPLE_NEGATIVES_ILP(ilp_inputs, neg_gurobi_license_ch)
+    ilp_out = SAMPLE_NEGATIVES_ILP(ilp_inputs.combine(all_positives_ch, by: 0), neg_gurobi_license_ch)
 
     uniform_inputs = branched.uniform.map { meta, negset, label, suffix, f, ratio ->
         tuple(meta, negset, label, suffix, f, ratio, true)
@@ -93,7 +93,7 @@ workflow SAMPLE_NEGATIVES {
     default_inputs = branched.default.map { meta, negset, label, suffix, f, ratio ->
         tuple(meta, negset, label, suffix, f, ratio, label == "test_realistic")
     }
-    degree_out = SAMPLE_NEGATIVES_DEGREE(uniform_inputs.mix(default_inputs))
+    degree_out = SAMPLE_NEGATIVES_DEGREE(uniform_inputs.mix(default_inputs).combine(all_positives_ch, by: 0))
 
     fam_labelled = ilp_out.labelled.mix(degree_out.labelled)  // tuple(meta, negset, label, suffix, csv)
     neg_mqc      = ilp_out.mqc.mix(degree_out.mqc)

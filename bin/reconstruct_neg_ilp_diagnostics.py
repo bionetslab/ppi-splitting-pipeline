@@ -4,7 +4,7 @@
 The bias terms only depend on the positives, the chosen negatives and the candidate pool the ILP picked from. The
 pool isn't saved but is deterministic (sorted protein index, --seed = sampling seed, --max-candidates = neg_ilp_pool_factor (default 4) * #positives,
 see processes/negative_sampling.nf), so it is rebuilt with sample_negatives_ilp.py's own functions and every term is
-evaluated at the saved negatives instead of re-solving.
+evaluated at the saved negatives instead of re-solving. Like the sampler, the pool excludes every known positive.
 
 Writes one row per (ILP-sampled samplesheet row, split seed, sampling seed, split). test_realistic negatives are
 sampled uniformly, so it has no row (as in the pipeline).
@@ -29,15 +29,14 @@ from sample_negatives_ilp import (  # noqa: E402
     SamplingConfig,
     _build_go_membership,
     assemble_active_biases,
-    build_candidate_set,
     build_context,
     build_protein_index,
-    load_candidate_network,
+    candidate_pool,
     load_go_bp,
     load_species,
     pos_pairs_from_rows,
 )
-from utils import mqc_sample  # noqa: E402
+from utils import mqc_sample, read_ppis  # noqa: E402
 
 SPLITS = ["train", "val", "test_balanced"]  # ILP-sampled, each with neg_ratio 1
 LAMBDA_DEFAULT = 1.0  # nextflow.config neg_ilp_lambda_* when the samplesheet leaves it empty
@@ -52,7 +51,8 @@ def read_labelled(path):
     return pos, neg
 
 
-def reconstruct(split, csv_path, lambdas, seed, species_path, go_path, candidate_network=None, pool_factor=4):
+def reconstruct(split, csv_path, all_pos_ppis, lambdas, seed, species_path, go_path, candidate_network=None,
+                pool_factor=4):
     """Return one diagnostics row, rebuilding the context exactly like sample_negatives_ilp.sample_negatives_ilp()."""
     pos_rows, neg_rows = read_labelled(csv_path)
     cfg = SamplingConfig(**lambdas, seed=seed, max_candidates=pool_factor * len(pos_rows))
@@ -68,13 +68,8 @@ def reconstruct(split, csv_path, lambdas, seed, species_path, go_path, candidate
         go_bp = load_go_bp(go_path, protein_to_idx)
         go_membership, go_sizes = _build_go_membership(go_bp)
 
-    if candidate_network is not None:  # same branch as sample_negatives_ilp.sample_negatives_ilp()
-        pos_pairs_set = {tuple(p) for p in pos_pairs.tolist()}
-        candidates = load_candidate_network(candidate_network, protein_to_idx, pos_pairs_set, cfg)
-    else:
-        candidates = build_candidate_set(len(protein_to_idx), pos_pairs, cfg, max_candidates=cfg.max_candidates,
-                                         seed=cfg.seed, taxon_codes=taxonomy_codes, go_membership=go_membership,
-                                         go_sizes=go_sizes)
+    candidates = candidate_pool(pos_pairs, all_pos_ppis, protein_to_idx, cfg, len(pos_pairs), candidate_network,
+                                taxonomy_codes, go_membership, go_sizes)
     ctx = build_context(pos_pairs, protein_to_idx, idx_to_protein, candidates, 1.0, species_path=species_path,
                         go_annotations_path=go_path, taxonomy_codes=taxonomy_codes, n_taxa=n_taxa, go_bp=go_bp)
 
@@ -126,7 +121,7 @@ def main():
     ap.add_argument("--samplesheet", required=True, help="Samplesheet the robustness run was started with")
     ap.add_argument("--results", required=True, type=Path, help="Robustness --outdir")
     ap.add_argument("--data-dir", type=Path, default=None,
-                    help="Where the samplesheet's species/go_annotations files are, if not at the paths it gives "
+                    help="Where the samplesheet's ppis/species/go_annotations files are, if not at the paths it gives "
                          "(default: the fetched <results>/<id>/data/ files)")
     ap.add_argument("--out", required=True, help="Output TSV")
     args = ap.parse_args()
@@ -142,16 +137,24 @@ def main():
                                for c in ("species", "go_annotations"))
             else:
                 species, go = run_dir / "data" / "species.tsv", run_dir / "data" / "go_annotations.tsv"
+            if ss.get("ppis"):
+                ppis = Path(ss["ppis"]) if args.data_dir is None else args.data_dir / Path(ss["ppis"]).name
+                all_pos = read_ppis(ppis)
+            else:
+                all_pos = None
             network = ss.get("candidate_network") or None
             if network and args.data_dir is not None:
                 network = args.data_dir / Path(network).name
             for seed_dir in sorted(run_dir.glob("robustness/split*/sampling*")):
                 split_seed = int(seed_dir.parent.name.removeprefix("split"))
                 sampling_seed = int(seed_dir.name.removeprefix("sampling"))
+                # --precomputed_split without ppis: the sampler's known positives are the three given splits.
+                seed_pos = all_pos if all_pos is not None else [
+                    r for s in SPLITS for r in read_labelled(seed_dir / f"{s}.csv")[0]]
                 for split in SPLITS:
                     print(f"{id_} {split_seed}/{sampling_seed} {split} ...", file=sys.stderr, flush=True)
-                    row = reconstruct(split, seed_dir / f"{split}.csv", lambdas_from(ss), sampling_seed, species, go,
-                                      network, int(ss.get("neg_ilp_pool_factor") or 4))
+                    row = reconstruct(split, seed_dir / f"{split}.csv", seed_pos, lambdas_from(ss), sampling_seed,
+                                      species, go, network, int(ss.get("neg_ilp_pool_factor") or 4))
                     rows.append({"Sample": f"{mqc_sample(id_, split)}_split{split_seed}_sampling{sampling_seed}",
                                  "ID": id_, "split_seed": split_seed, "sampling_seed": sampling_seed, **row})
 
