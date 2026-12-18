@@ -13,10 +13,12 @@ functional_relatedness_BP/MF/CC – Jaccard similarity of GO term sets
 self_interactions             – 1 if both nodes are identical, 0 otherwise
 same species                  – 1 if both proteins belong to the same species, 0 otherwise
 topology_shortcut             – the two nodes' positive rate among the training split's own pairs
+taxon_shortcut                – the two proteins' taxa's positive rate among the training split's own pairs
 parent_degree                 – DDI mode only: how often this pair's parent proteins are reused
+domain_cooccurrence           – DDI mode only: log1p of the proteins carrying both Pfam families
 
-DDI mode is detected from the CSV's family1/family2 columns. self_interactions and
-topology_shortcut then act on the family pair instead of the instance pair.
+DDI mode is detected from the CSV's family1/family2 columns. functional_relatedness_*,
+self_interactions and topology_shortcut then act on the family pair instead of the instance pair.
 
 Utility       = NMI(A; Y) = MI / sqrt(H(A)·H(Y)), MI estimated by sklearn kNN, H(A) by histogram
 Detectability = Spearman ρ of a Ridge regressor predicting A from the pair embedding X
@@ -150,6 +152,20 @@ def same_species_indicator(pairs, species_map):
     return np.array(A, dtype=np.float32)
 
 
+def taxon_pairs(pairs, species_map):
+    return [(species_map.get(p1), species_map.get(p2)) for p1, p2 in pairs]
+
+
+def load_cooccurrence(path):
+    """Return {(family1, family2): proteins carrying both} from fetch_domains.py's cooccurrence.tsv."""
+    with open(path) as fh:
+        return {(r["family1"], r["family2"]): int(r["proteins"]) for r in csv.DictReader(fh, delimiter="\t")}
+
+
+def domain_cooccurrence(pairs, counts):
+    return np.array([np.log1p(counts.get(tuple(sorted(p)), 0)) for p in pairs], dtype=np.float32)
+
+
 def build_train_degree_ratio(train_pairs, train_labels):
     """Return {node: pos_degree / (pos_degree + neg_degree)} from the
     training split's own labelled pairs. A node absent from training has
@@ -262,15 +278,19 @@ def analyse(A, X, y, name, seed=42, n_bins=10):
 ATTRIBUTES = {
     "sequence_similarity": lambda pairs, ctx: seq_sim_within_pair(pairs, ctx["blast_sim"]),
     "embedding_similarity": lambda pairs, ctx: emb_sim_within_pair(pairs, ctx["embeddings"]),
-    "functional_relatedness_BP": lambda pairs, ctx: func_relatedness(pairs, ctx["go"], "BP"),
-    "functional_relatedness_MF": lambda pairs, ctx: func_relatedness(pairs, ctx["go"], "MF"),
-    "functional_relatedness_CC": lambda pairs, ctx: func_relatedness(pairs, ctx["go"], "CC"),
+    "functional_relatedness_BP": lambda pairs, ctx: func_relatedness(ctx["node_pairs"], ctx["go"], "BP"),
+    "functional_relatedness_MF": lambda pairs, ctx: func_relatedness(ctx["node_pairs"], ctx["go"], "MF"),
+    "functional_relatedness_CC": lambda pairs, ctx: func_relatedness(ctx["node_pairs"], ctx["go"], "CC"),
     "same_species": lambda pairs, ctx: same_species_indicator(pairs, ctx["species"]),
     # Node pair: proteins in PPI mode, Pfam families in DDI mode.
     "self_interactions": lambda pairs, ctx: self_interactions(ctx["node_pairs"]),
     "topology_shortcut": lambda pairs, ctx: topology_shortcut(ctx["node_pairs"], ctx["train_degree_ratio"]),
+    "taxon_shortcut": lambda pairs, ctx: topology_shortcut(
+        taxon_pairs(pairs, ctx["species"]), ctx["train_taxon_ratio"]
+    ),
     # DDI mode only.
     "parent_degree": lambda pairs, ctx: parent_degree(pairs),
+    "domain_cooccurrence": lambda pairs, ctx: domain_cooccurrence(ctx["node_pairs"], ctx["cooccurrence"]),
 }
 
 
@@ -308,7 +328,12 @@ def main():
         default=None,
         help="go_annotations.tsv from fetch_data; required for the functional_relatedness_* attributes",
     )
-    ap.add_argument("--species", default=None, help="species.tsv from fetch_data; required for same_species attribute")
+    ap.add_argument(
+        "--species", default=None, help="species.tsv from fetch_data; required for same_species and taxon_shortcut"
+    )
+    ap.add_argument(
+        "--cooccurrence", default=None, help="cooccurrence.tsv from fetch_domains; required for domain_cooccurrence"
+    )
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -330,10 +355,17 @@ def main():
         go_anns = load_go_annotations(args.go_annotations)
 
     species = None
-    if args.attribute == "same_species":
+    if args.attribute in ("same_species", "taxon_shortcut"):
         if args.species is None:
-            sys.exit("--species is required for the same_species attribute")
+            sys.exit(f"--species is required for the {args.attribute} attribute")
         species = load_species(args.species)
+
+    train_taxon_ratio = None
+    if args.attribute == "taxon_shortcut":
+        train_pairs, train_y = read_labelled_csv(args.train)
+        train_taxon_ratio = build_train_degree_ratio(taxon_pairs(train_pairs, species), train_y)
+
+    cooccurrence = load_cooccurrence(args.cooccurrence) if args.attribute == "domain_cooccurrence" else None
 
     train_degree_ratio, train_fams = None, None
     if args.attribute == "topology_shortcut":
@@ -382,12 +414,14 @@ def main():
             "go": go_anns,
             "species": species,
             "train_degree_ratio": train_degree_ratio,
+            "train_taxon_ratio": train_taxon_ratio,
+            "cooccurrence": cooccurrence,
             # Filtered by the same mask as pairs_f so the two stay index-aligned.
             "node_pairs": pairs_f if fam_pairs is None else [p for p, ok in zip(fam_pairs, mask) if ok],
         }
         A = compute(pairs_f, ctx)
 
-        if args.attribute == "topology_shortcut":
+        if args.attribute in ("topology_shortcut", "taxon_shortcut"):
             # Only pairs with at least one endpoint seen during training are
             # meaningful here; this is a no-op for every other attribute.
             valid = ~np.isnan(A)
@@ -395,7 +429,7 @@ def main():
             if split != "train" and X.shape[0] > 0:
                 any_nontrain_qualified = True
             if X.shape[0] == 0:
-                print(f"  {split}: 0 pairs qualify for topology_shortcut (no training overlap)", file=sys.stderr)
+                print(f"  {split}: 0 pairs qualify for {args.attribute} (no training overlap)", file=sys.stderr)
                 continue
 
         # Below MIN_PER_CLASS sklearn drops the class, and raises if that empties the array.
