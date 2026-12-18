@@ -39,6 +39,12 @@ jobs:
       - name: Run test profile
         run: pixi run -e test nextflow run main.nf -profile test -ansi-log false
 
+      - name: Check split invariants
+        run: >-
+          pixi run -e test python tests/check_ppi_invariants.py --results results/results_test
+          --leaky-ids Leakage_split
+          --expect-datasets Blackbox_split ILP_split ILP_split_and_sampling Leakage_split
+
       # Inputs for the mode jobs below (their samplesheets point into results/results_test).
       - uses: actions/upload-artifact@v5
         with:
@@ -86,12 +92,10 @@ jobs:
           --samplesheet assets/samplesheet_test_negsets.csv
           --outdir results/results_test_negsets
 
-      # One suffixed split per set; test_realistic is shared and unsuffixed.
-      - name: Check output files
-        run: |
-          cd results/results_test_negsets/negsets
-          ls test_realistic.csv
-          for ns in default ilp ilp_candidates; do ls train_${ns}.csv val_${ns}.csv test_balanced_${ns}.csv; done
+      - name: Check split invariants
+        run: >-
+          pixi run -e test python tests/check_ppi_invariants.py --results results/results_test_negsets
+          --expect-datasets negsets
 
       - name: Upload Nextflow log
         if: failure()
@@ -123,9 +127,86 @@ jobs:
           --samplesheet assets/samplesheet_test_${{ matrix.mode }}.csv
           --outdir results/results_test_${{ matrix.mode }}
 
+      - name: Check split invariants
+        if: matrix.mode != 'bias_only'
+        run: >-
+          pixi run -e test python tests/check_ppi_invariants.py --results results/results_test_${{ matrix.mode }}
+          --expect-datasets ${{ matrix.mode }}
+
       - name: Upload Nextflow log
         if: failure()
         uses: actions/upload-artifact@v5
         with:
           name: nextflow-log-${{ matrix.mode }}
+          path: .nextflow.log
+
+  ddi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - name: Run DDI test profile
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test_ddi -ansi-log false
+
+      - name: Check split invariants
+        run: >-
+          pixi run -e test python tests/check_ddi_invariants.py --results results/results_test_ddi
+          --leaky-ids DDI_Leakage_split
+          --expect-datasets DDI_Blackbox_split DDI_ILP_split DDI_ILP_split_and_sampling DDI_Leakage_split DDI_ILP_two_negsets
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi
+          path: .nextflow.log
+
+  ddi_modes:
+    needs: ddi
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [split_only, bias_only, precomputed_split]
+        # The source dataset of each mode samplesheet; these modes publish no instances.tsv of their own.
+        include:
+          - mode: split_only
+            instances: results/results_test_ddi/DDI_ILP_split/data/instances.tsv
+          - mode: precomputed_split
+            instances: results/results_test_ddi/DDI_Blackbox_split/data/instances.tsv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-pipeline
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: results-test-ddi
+          path: results/results_test_ddi
+
+      - name: Run DDI --${{ matrix.mode }}
+        run: >-
+          pixi run -e test nextflow run main.nf -profile test_ddi -ansi-log false
+          --${{ matrix.mode }}
+          --samplesheet assets/samplesheet_test_ddi_${{ matrix.mode }}.csv
+          --outdir results/results_test_ddi_${{ matrix.mode }}
+
+      - name: Check split invariants
+        if: matrix.instances
+        run: >-
+          pixi run -e test python tests/check_ddi_invariants.py --results results/results_test_ddi_${{ matrix.mode }}
+          --instances ${{ matrix.instances }}
+          --expect-datasets ${{ matrix.mode }}
+
+      - name: Upload Nextflow log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nextflow-log-ddi-${{ matrix.mode }}
           path: .nextflow.log
