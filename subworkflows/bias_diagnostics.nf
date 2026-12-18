@@ -62,9 +62,9 @@ workflow BIAS_DIAGNOSTICS {
     }
     scatter = COLLECT_BIAS(bias_by_negset.groupTuple())
 
-    // One run-wide degree-ratio section in DDI mode; --bias_only publishes no report.
+    // One run-wide degree-ratio section; --bias_only publishes no report.
     degree_ratio = channel.empty()
-    if (params.ddi_mode && !params.bias_only) {
+    if (!params.bias_only) {
         by_label = negset_splits
             .map { meta, negset, train, val, tb, tr -> [mqcLabel(meta, negset), [train, val, tb, tr]] }
             .toSortedList { a, b -> a[0] <=> b[0] }  // arrival order would change the task hash
@@ -77,5 +77,5 @@ workflow BIAS_DIAGNOSTICS {
 
     emit:
     scatter      = scatter.mqc   // tuple(display label, bias_scatter_mqc.html)
-    degree_ratio = degree_ratio  // tuple("degree_ratio", degree_ratio_mqc.html); empty in PPI mode and under --bias_only
+    degree_ratio = degree_ratio  // tuple("degree_ratio", degree_ratio_mqc.html); empty under --bias_only
 }

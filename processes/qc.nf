@@ -47,7 +47,7 @@ process COLLECT_BIAS {
     """
 }
 
-// DDI mode, run-wide: one manifest row per (dataset, negative set) label; every label
+// Run-wide: one manifest row per (dataset, negative set) label; every label
 // brings its four split CSVs in SPLITS order, so files[4*i .. 4*i+3] belong to labels[i].
 process DEGREE_RATIO_PLOT {
     tag "degree_ratio"
@@ -64,7 +64,7 @@ process DEGREE_RATIO_PLOT {
     def rows = [labels, files.collate(4)].transpose().collect { l, fs -> ([l] + fs).join(' ') }.join(' ')
     """
     printf '%s %s %s %s %s\\n' ${rows} > manifest.txt
-    plot_degree_ratio.py --manifest manifest.txt --mqc-order '${mqc_order}'
+    plot_degree_ratio.py --manifest manifest.txt --mqc-order '${mqc_order}' ${params.ddi_mode ? "--ddi" : ""}
     """
 
     stub:

@@ -14,7 +14,7 @@ def flattenMqc(ch) {
 // MultiQC report for the whole run from every dataset's diagnostics.
 workflow QC {
     take:
-    bias_scatter          // tuple(label, bias_scatter_mqc.html), plus tuple("degree_ratio", html) in DDI mode
+    bias_scatter          // tuple(label, bias_scatter_mqc.html), plus tuple("degree_ratio", html)
     blast_out
     train_fasta
     val_fasta

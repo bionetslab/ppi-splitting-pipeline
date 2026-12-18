@@ -92,7 +92,7 @@ def write_config(path, order):
     for kind in DATASET_KINDS:
         ranked += [f"{kind}_{label}" for label in order]
         if kind == "bias_scatter":
-            ranked.append("degree_ratio")  # run-wide DDI section
+            ranked.append("degree_ratio")  # run-wide section
     # Base well above MultiQC's defaults (10, 20, ...) so no unlisted section ties; higher renders first.
     base, step = 100000, 10
     with open(path, "w") as fh:
