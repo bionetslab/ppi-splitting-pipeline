@@ -99,6 +99,8 @@ def violin_figure(labels, stats, levels):
                     row=r,
                     col=c,
                 )
+            expected = 1 / 11 if split == "test_realistic" else 1 / 2
+            fig.add_hline(y=expected, line_dash="dash", line_color="grey", row=r, col=c)
             fig.update_xaxes(categoryorder="array", categoryarray=labels, row=r, col=c)
     for r, level in enumerate(levels, start=1):
         fig.update_yaxes(title_text=f"{level}: Fraction of positives", row=r, col=1)
@@ -115,7 +117,8 @@ def write_html(path, fig):
             "id: 'degree_ratio'\n"
             "section_name: 'Fraction of positives per node'\n"
             "description: 'For each node, divide the number of distinct positive partners by the sum of "
-            "the distinct positive and negative partner counts.'\n"
+            "the distinct positive and negative partner counts. Dashed lines mark the expected fraction "
+            "(1/11 for test_realistic, 1/2 otherwise).'\n"
             "-->\n"
         )
         fh.write(fig.to_html(full_html=False, include_plotlyjs=False, config={"responsive": True}))
