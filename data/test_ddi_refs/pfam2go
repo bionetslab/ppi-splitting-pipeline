@@ -1,0 +1,95 @@
+Pfam:PF00015 MCPsignal > GO:signal transduction ; GO:0007165
+Pfam:PF00015 MCPsignal > GO:membrane ; GO:0016020
+Pfam:PF00028 Cadherin > GO:calcium ion binding ; GO:0005509
+Pfam:PF00028 Cadherin > GO:homophilic cell-cell adhesion ; GO:0007156
+Pfam:PF00028 Cadherin > GO:membrane ; GO:0016020
+Pfam:PF00041 fn3 > GO:protein binding ; GO:0005515
+Pfam:PF00103 Hormone_1 > GO:hormone activity ; GO:0005179
+Pfam:PF00103 Hormone_1 > GO:extracellular region ; GO:0005576
+Pfam:PF00111 Fer2 > GO:iron-sulfur cluster binding ; GO:0051536
+Pfam:PF00143 Interferon > GO:cytokine receptor binding ; GO:0005126
+Pfam:PF00143 Interferon > GO:defense response ; GO:0006952
+Pfam:PF00143 Interferon > GO:extracellular region ; GO:0005576
+Pfam:PF00163 Ribosomal_S4 > GO:rRNA binding ; GO:0019843
+Pfam:PF00318 Ribosomal_S2 > GO:structural constituent of ribosome ; GO:0003735
+Pfam:PF00318 Ribosomal_S2 > GO:translation ; GO:0006412
+Pfam:PF00318 Ribosomal_S2 > GO:ribosome ; GO:0005840
+Pfam:PF00333 Ribosomal_S5 > GO:RNA binding ; GO:0003723
+Pfam:PF00333 Ribosomal_S5 > GO:structural constituent of ribosome ; GO:0003735
+Pfam:PF00333 Ribosomal_S5 > GO:translation ; GO:0006412
+Pfam:PF00333 Ribosomal_S5 > GO:ribosome ; GO:0005840
+Pfam:PF00342 PGI > GO:glucose-6-phosphate isomerase activity ; GO:0004347
+Pfam:PF00342 PGI > GO:gluconeogenesis ; GO:0006094
+Pfam:PF00342 PGI > GO:glycolytic process ; GO:0006096
+Pfam:PF00483 NTP_transferase > GO:biosynthetic process ; GO:0009058
+Pfam:PF00489 IL6 > GO:interleukin-6 receptor binding ; GO:0005138
+Pfam:PF00489 IL6 > GO:cell differentiation ; GO:0030154
+Pfam:PF00489 IL6 > GO:extracellular region ; GO:0005576
+Pfam:PF00512 HisKA > GO:phosphorelay sensor kinase activity ; GO:0000155
+Pfam:PF00512 HisKA > GO:signal transduction ; GO:0007165
+Pfam:PF00633 HHH > GO:DNA binding ; GO:0003677
+Pfam:PF00714 IFN-gamma > GO:type II interferon receptor binding ; GO:0005133
+Pfam:PF00714 IFN-gamma > GO:immune response ; GO:0006955
+Pfam:PF00714 IFN-gamma > GO:extracellular region ; GO:0005576
+Pfam:PF00730 HhH-GPD > GO:base-excision repair ; GO:0006284
+Pfam:PF00827 Ribosomal_L15e > GO:structural constituent of ribosome ; GO:0003735
+Pfam:PF00827 Ribosomal_L15e > GO:translation ; GO:0006412
+Pfam:PF00827 Ribosomal_L15e > GO:ribosome ; GO:0005840
+Pfam:PF01087 GalP_UDP_transf > GO:UDP-glucose:hexose-1-phosphate uridylyltransferase activity ; GO:0008108
+Pfam:PF01087 GalP_UDP_transf > GO:galactose metabolic process ; GO:0006012
+Pfam:PF01128 IspD > GO:cytidylyltransferase activity ; GO:0070567
+Pfam:PF01230 HIT > GO:catalytic activity ; GO:0003824
+Pfam:PF01251 Ribosomal_S7e > GO:structural constituent of ribosome ; GO:0003735
+Pfam:PF01251 Ribosomal_S7e > GO:translation ; GO:0006412
+Pfam:PF01251 Ribosomal_S7e > GO:ribosome ; GO:0005840
+Pfam:PF01289 Thiol_cytolysin > GO:cholesterol binding ; GO:0015485
+Pfam:PF01380 SIS > GO:carbohydrate derivative binding ; GO:0097367
+Pfam:PF01380 SIS > GO:carbohydrate derivative metabolic process ; GO:1901135
+Pfam:PF01479 S4 > GO:RNA binding ; GO:0003723
+Pfam:PF01501 Glyco_transf_8 > GO:glycosyltransferase activity ; GO:0016757
+Pfam:PF01799 Fer2_2 > GO:oxidoreductase activity ; GO:0016491
+Pfam:PF01799 Fer2_2 > GO:metal ion binding ; GO:0046872
+Pfam:PF02371 Transposase_20 > GO:DNA binding ; GO:0003677
+Pfam:PF02371 Transposase_20 > GO:transposase activity ; GO:0004803
+Pfam:PF02371 Transposase_20 > GO:DNA transposition ; GO:0006313
+Pfam:PF02509 Rota_NS35_C > GO:nucleoside diphosphate kinase activity ; GO:0004550
+Pfam:PF02509 Rota_NS35_C > GO:ribonucleoside triphosphate phosphatase activity ; GO:0017111
+Pfam:PF02611 CDH > GO:CDP-diacylglycerol diphosphatase activity ; GO:0008715
+Pfam:PF02611 CDH > GO:phospholipid biosynthetic process ; GO:0008654
+Pfam:PF02611 CDH > GO:membrane ; GO:0016020
+Pfam:PF02895 H-kinase_dim > GO:phosphorelay sensor kinase activity ; GO:0000155
+Pfam:PF02895 H-kinase_dim > GO:protein histidine kinase activity ; GO:0004673
+Pfam:PF02895 H-kinase_dim > GO:phosphorelay signal transduction system ; GO:0000160
+Pfam:PF02895 H-kinase_dim > GO:chemotaxis ; GO:0006935
+Pfam:PF02895 H-kinase_dim > GO:cytoplasm ; GO:0005737
+Pfam:PF03118 RNA_pol_A_CTD > GO:DNA binding ; GO:0003677
+Pfam:PF03118 RNA_pol_A_CTD > GO:DNA-directed RNA polymerase activity ; GO:0003899
+Pfam:PF03118 RNA_pol_A_CTD > GO:DNA-templated transcription ; GO:0006351
+Pfam:PF03368 Dicer_dimer > GO:RNA endonuclease activity producing 5'-phosphomonoesters, hydrolytic mechanism ; GO:0016891
+Pfam:PF03878 YIF1 > GO:endoplasmic reticulum to Golgi vesicle-mediated transport ; GO:0006888
+Pfam:PF03878 YIF1 > GO:endoplasmic reticulum membrane ; GO:0005789
+Pfam:PF04381 RdgC > GO:DNA recombination ; GO:0006310
+Pfam:PF04893 Yip1 > GO:membrane ; GO:0016020
+Pfam:PF05162 Ribosomal_L41 > GO:structural constituent of ribosome ; GO:0003735
+Pfam:PF05162 Ribosomal_L41 > GO:translation ; GO:0006412
+Pfam:PF05162 Ribosomal_L41 > GO:ribosome ; GO:0005840
+Pfam:PF05184 SapB_1 > GO:lipid metabolic process ; GO:0006629
+Pfam:PF05238 CENP-N > GO:chromosome segregation ; GO:0007059
+Pfam:PF05238 CENP-N > GO:CENP-A containing chromatin assembly ; GO:0034080
+Pfam:PF06929 Rotavirus_VP3 > GO:mRNA 5'-cap (guanine-N7-)-methyltransferase activity ; GO:0004482
+Pfam:PF06929 Rotavirus_VP3 > GO:GTP binding ; GO:0005525
+Pfam:PF06929 Rotavirus_VP3 > GO:viral process ; GO:0016032
+Pfam:PF06929 Rotavirus_VP3 > GO:viral nucleocapsid ; GO:0019013
+Pfam:PF07536 HWE_HK > GO:protein histidine kinase activity ; GO:0004673
+Pfam:PF07881 Fucose_iso_N1 > GO:L-fucose isomerase activity ; GO:0008736
+Pfam:PF07881 Fucose_iso_N1 > GO:fucose metabolic process ; GO:0006004
+Pfam:PF07881 Fucose_iso_N1 > GO:cytoplasm ; GO:0005737
+Pfam:PF07882 Fucose_iso_N2 > GO:L-fucose isomerase activity ; GO:0008736
+Pfam:PF07882 Fucose_iso_N2 > GO:fucose metabolic process ; GO:0006004
+Pfam:PF07882 Fucose_iso_N2 > GO:cytoplasm ; GO:0005737
+Pfam:PF10432 bact-PGI_C > GO:glucose-6-phosphate isomerase activity ; GO:0004347
+Pfam:PF10432 bact-PGI_C > GO:mannose-6-phosphate isomerase activity ; GO:0004476
+Pfam:PF10432 bact-PGI_C > GO:carbohydrate metabolic process ; GO:0005975
+Pfam:PF13085 Fer2_3 > GO:electron transfer activity ; GO:0009055
+Pfam:PF13085 Fer2_3 > GO:iron-sulfur cluster binding ; GO:0051536
+Pfam:PF16714 TyrRSs_C > GO:RNA binding ; GO:0003723

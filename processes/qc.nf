@@ -8,7 +8,7 @@ process BIAS_ANALYSIS {
     input:
     tuple val(meta), val(attribute), val(negset),
           path(train_csv), path(val_csv), path(test_balanced_csv), path(test_realistic_csv),
-          path(blast_tsv), path(embeddings), path(go_annotations), path(species)
+          path(blast_tsv), path(embeddings), path(go_annotations), path(species), path(cooccurrence)
 
     output:
     tuple val(meta), val(negset), path("*_bias_mqc.tsv"), emit: mqc, optional: true
@@ -16,6 +16,7 @@ process BIAS_ANALYSIS {
     script:
     // go_annotations is [] under --bias_only --ddi_mode.
     def go_arg = go_annotations ? "--go_annotations  ${go_annotations}" : ''
+    def cooc_arg = cooccurrence ? "--cooccurrence    ${cooccurrence}" : ''
     """
     bias_analysis.py \\
         --attribute       ${attribute} \\
@@ -27,6 +28,7 @@ process BIAS_ANALYSIS {
         --embeddings      ${embeddings} \\
         ${go_arg} \\
         --species         ${species} \\
+        ${cooc_arg} \\
         --seed            ${params.bias_seed}
     """
 }

@@ -11,6 +11,7 @@ import time
 import urllib.request
 from collections import Counter, defaultdict, deque
 from contextlib import contextmanager
+from itertools import combinations_with_replacement
 
 from fetch_data import _ssl_context, read_protein_list, write_species_tsv
 from utils import write_fasta, write_instances
@@ -91,6 +92,17 @@ def read_regions(stream, wanted):
         crc = row[crc_col].strip().upper() if crc_col is not None and crc_col < len(row) else ""
         regions[row[parent_col].strip()].append((family, start, end, crc))
     return regions, seen
+
+
+def cooccurrence(regions):
+    """{(family1, family2): proteins carrying both}; a family pairs with itself when a protein has it twice."""
+    counts = Counter()
+    for hits in regions.values():
+        families = Counter(hit[0] for hit in hits)
+        for pair in combinations_with_replacement(sorted(families), 2):
+            if pair[0] != pair[1] or families[pair[0]] > 1:
+                counts[pair] += 1
+    return counts
 
 
 def uniprot_entries(stream, wanted):
@@ -211,6 +223,8 @@ def main():
     families = read_protein_list(args.families)
     with reference_text(args.pfam_regions, f"{PFAM_BASE}/Pfam-A.regions.tsv.gz") as stream:
         regions, seen = read_regions(stream, set(families))
+    # Before load_candidates, which consumes `regions`.
+    cooccurring = cooccurrence(regions)
     candidates, parents = load_candidates(regions, args.uniprot_dat or [None], args.tiers)
     with reference_text(args.clans, f"{PFAM_BASE}/Pfam-A.clans.tsv.gz") as stream:
         clans = {row[0]: row[1] for row in csv.reader(stream, delimiter="\t") if len(row) >= 2 and row[1]}
@@ -256,6 +270,10 @@ def main():
     write_instances(rows, "instances.tsv")
     write_fasta(sequences, sequences, "sequences.fasta")
     write_species_tsv("species.tsv", sorted(species), species)
+    with open("cooccurrence.tsv", "w", newline="") as fh:
+        writer = csv.writer(fh, delimiter="\t")
+        writer.writerow(["family1", "family2", "proteins"])
+        writer.writerows((*pair, n) for pair, n in sorted(cooccurring.items()))
     with open("dropped_families.tsv", "w", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t")
         writer.writerow(["family", "reason"])
