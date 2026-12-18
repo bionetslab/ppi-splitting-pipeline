@@ -62,7 +62,7 @@ workflow BIAS_DIAGNOSTICS {
     }
     scatter = COLLECT_BIAS(bias_by_negset.groupTuple())
 
-    // ADR 0016: one run-wide degree-ratio section in DDI mode; --bias_only publishes no report.
+    // One run-wide degree-ratio section in DDI mode; --bias_only publishes no report.
     degree_ratio = channel.empty()
     if (params.ddi_mode && !params.bias_only) {
         by_label = negset_splits

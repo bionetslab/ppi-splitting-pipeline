@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Plot the positive/negative partner ratio of every node in DDI mode (ADR 0016).
+Plot the positive/negative partner ratio of every node in DDI mode.
 
 Reads one manifest row per (dataset, negative set): label and the four split CSVs
 (the *_instances.csv files with family1/family2 columns). Counts distinct positive and
@@ -88,7 +88,7 @@ def violin_figure(labels, stats):
     fig = make_subplots(
         rows=len(LEVELS),
         cols=len(SPLITS),
-        subplot_titles=[f"{level} / {split}" for level in LEVELS for split in SPLITS],
+        subplot_titles=SPLITS * len(LEVELS),
         shared_xaxes=True,
         vertical_spacing=0.08,
     )
@@ -128,7 +128,7 @@ def dropped_figure(labels, stats):
     fig = make_subplots(
         rows=len(SPLITS),
         cols=len(labels),
-        subplot_titles=[f"{split} / {label}" for split in SPLITS for label in labels],
+        subplot_titles=labels * len(SPLITS),
         shared_yaxes=True,
         vertical_spacing=0.08,
     )
