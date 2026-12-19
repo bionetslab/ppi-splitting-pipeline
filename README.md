@@ -129,7 +129,9 @@ In DDI mode (`--ddi_mode`), `train_ppis`, `val_ppis` and `test_balanced_ppis` ar
 `instances.tsv`) replaces `go_annotations`. A run with several negative sets names them
 `train_<negset>_instances.csv` etc.; take all three from the same set. The positive DDIs and their instance
 examples are kept exactly; only the negatives are re-sampled. Use the earlier run's `--ddi_examples_target`,
-and set `split_method=random` on rows whose split was random.
+and set `split_method=random` on rows whose split was random. An optional `cooccurrence` column (the earlier
+run's `_shared/data/cooccurrence.tsv`) adds the domain co-occurrence bias table, here and under `--bias_only`; it
+must come from the same Pfam release as the dataset.
 
 ### View the report
 
@@ -184,7 +186,7 @@ workflow {
     def files = [
         samplesheet_index  : 0,  // report position; leave out for alphabetical order
         ppis               : file('data/HIPPIE-current.csv'),
-        sequences          : [], go_annotations: [], species: [], blast_results: [],
+        sequences          : [], go_annotations: [], species: [], blast_results: [], cooccurrence: [],
         candidate_network  : [], partition: [], node_mapping: [],
         train_ppis         : [], val_ppis: [], test_balanced_ppis: [], test_realistic_ppis: [],
     ]
