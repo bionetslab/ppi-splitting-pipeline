@@ -22,7 +22,8 @@ workflow BIAS_DIAGNOSTICS {
     // Whether to include the taxon attributes depends on each dataset's own
     // species.tsv, so it's computed per-dataset here rather than with a
     // single run-wide collect().
-    // The GO and co-occurrence attributes need their file, which a --bias_only DDI row lacks.
+    // The GO and co-occurrence attributes need their file. A --bias_only DDI row may leave GO blank, and a DDI
+    // row without a Pfam fetch may leave co-occurrence blank.
     // Names must match bias_analysis.py's ATTRIBUTES (its argparse choices).
     attrs_ch = species_ch.join(go_annotations_ch).join(cooccurrence_ch).map { meta, sp, go, cooc ->
         def taxa = sp.splitCsv(header: true, sep: '\t').collect { it.taxon_id }.unique()

@@ -14,7 +14,7 @@ process BIAS_ANALYSIS {
     tuple val(meta), val(negset), path("*_bias_mqc.tsv"), emit: mqc, optional: true
 
     script:
-    // go_annotations is [] under --bias_only --ddi_mode.
+    // [] for a --bias_only DDI row without GO, or for a DDI row without a Pfam fetch or a supplied co-occurrence file.
     def go_arg = go_annotations ? "--go_annotations  ${go_annotations}" : ''
     def cooc_arg = cooccurrence ? "--cooccurrence    ${cooccurrence}" : ''
     """

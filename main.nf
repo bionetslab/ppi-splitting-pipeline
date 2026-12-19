@@ -148,8 +148,8 @@ def buildDatasetsChannel() {
     // samplesheetToList() returns each row as a positional list, not a map.
     // Order here must match assets/schema_input.json's `properties`.
     def fields = [
-        "id", "ppis", "sequences", "go_annotations", "species", "domain_instances", "blast_results", "candidate_network",
-        "partition", "node_mapping",
+        "id", "ppis", "sequences", "go_annotations", "species", "domain_instances", "cooccurrence", "blast_results",
+        "candidate_network", "partition", "node_mapping",
         "train_ppis", "val_ppis", "test_balanced_ppis", "test_realistic_ppis",
         "embedding_model", "cdhit_identity", "cdhit_wordsize", "split_method", "edge_weight",
         "kahip_k", "ilp_kahip_k", "train_split", "val_split", "test_split", "ilp_epsilon", "ilp_max_sec",
@@ -198,6 +198,7 @@ def buildDatasetsChannel() {
             go_annotations   : row.go_annotations    ? file(row.go_annotations,    checkIfExists: true) : [],
             species          : row.species           ? file(row.species,           checkIfExists: true) : [],
             domain_instances : row.domain_instances  ? file(row.domain_instances,  checkIfExists: true) : [],
+            cooccurrence     : row.cooccurrence      ? file(row.cooccurrence,      checkIfExists: true) : [],
             blast_results    : row.blast_results     ? file(row.blast_results,     checkIfExists: true) : [],
             candidate_network: row.candidate_network ? file(row.candidate_network, checkIfExists: true) : [],
             partition        : row.partition         ? file(row.partition,         checkIfExists: true) : [],
@@ -344,10 +345,10 @@ workflow PPI_SPLITTING {
             bias_in.map { meta, ns, f -> tuple(meta, ns, f.test_realistic_ppis) },
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
-            // [] under --ddi_mode: a bias-only row has no GO table; BIAS_ANALYSIS drops the flag.
+            // A DDI row may leave GO and co-occurrence blank; BIAS_DIAGNOSTICS then skips those attributes.
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
             checked_ch.map { meta, f -> tuple(meta, f.species) },
-            checked_ch.map { meta, f -> tuple(meta, []) },
+            checked_ch.map { meta, f -> tuple(meta, f.cooccurrence) },
             mqc_order_ch
         )
 

@@ -46,6 +46,13 @@
         "errorMessage": "If supplied, domain_instances must be a path to an existing instances.tsv (--ddi_mode only, together with sequences and species).",
         "pattern": "instances\\.tsv$"
       },
+      "cooccurrence": {
+        "type": "string",
+        "format": "file-path",
+        "exists": true,
+        "errorMessage": "If supplied, cooccurrence must be a path to an existing cooccurrence.tsv (--ddi_mode only, from the same Pfam release as the dataset).",
+        "pattern": "cooccurrence\\.tsv$"
+      },
       "blast_results": {
         "type": "string",
         "format": "file-path",
