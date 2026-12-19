@@ -25,7 +25,7 @@ _AA_IDX = {aa: i for i, aa in enumerate(_AA_VOCAB)}
 # Both neural models truncate here, which also caps a batch's padded width.
 _MAX_LEN = 1024
 # Padded tokens and sequences per forward pass.
-_BATCH_TOKENS = 16384
+_BATCH_TOKENS = 16 * _MAX_LEN
 _MAX_BATCH = 64
 
 
