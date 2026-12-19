@@ -346,9 +346,10 @@ workflow PPI_SPLITTING {
             checked_ch.map { meta, f -> tuple(meta, f.blast_results) },
             checked_ch.map { meta, f -> tuple(meta, file(meta.embedding_model, checkIfExists: true)) },
             // A DDI row may leave GO and co-occurrence blank; BIAS_DIAGNOSTICS then skips those attributes.
+            // PPI mode ignores the DDI-only cooccurrence column (ADR 0017).
             checked_ch.map { meta, f -> tuple(meta, f.go_annotations) },
             checked_ch.map { meta, f -> tuple(meta, f.species) },
-            checked_ch.map { meta, f -> tuple(meta, f.cooccurrence) },
+            checked_ch.map { meta, f -> tuple(meta, params.ddi_mode ? f.cooccurrence : []) },
             mqc_order_ch
         )
 
