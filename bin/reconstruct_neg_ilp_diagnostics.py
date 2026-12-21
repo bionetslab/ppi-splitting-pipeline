@@ -68,7 +68,7 @@ def reconstruct(split, csv_path, all_pos_ppis, lambdas, seed, species_path, go_p
         go_bp = load_go_bp(go_path, protein_to_idx)
         go_membership, go_sizes = _build_go_membership(go_bp)
 
-    candidates = candidate_pool(pos_pairs, all_pos_ppis, protein_to_idx, cfg, len(pos_pairs), candidate_network,
+    candidates = candidate_pool(pos_pairs, all_pos_ppis, protein_to_idx, cfg, candidate_network,
                                 taxonomy_codes, go_membership, go_sizes)
     ctx = build_context(pos_pairs, protein_to_idx, idx_to_protein, candidates, 1.0, species_path=species_path,
                         go_annotations_path=go_path, taxonomy_codes=taxonomy_codes, n_taxa=n_taxa, go_bp=go_bp)

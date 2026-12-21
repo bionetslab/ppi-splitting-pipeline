@@ -187,12 +187,13 @@ def load_go_bp(path, protein_to_idx) -> list:
     return result
 
 
-def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingConfig, extra=(), required=0):
+def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingConfig, exclude=None):
     """Read a pre-supplied candidate network CSV (protein1,protein2).
 
     Returns candidates restricted to the protein universe, excluding positives. Oversized files are subsampled
     via _subsample_candidate_pairs (same degree-weighted logic, and forced-in self-pairs, as the auto-generated
     pool)."""
+    skip = pos_pairs_set if exclude is None else pos_pairs_set | {tuple(p) for p in exclude.tolist()}
     pairs = set()
     with open(path) as fh:
         reader = csv.DictReader(fh)
@@ -202,7 +203,7 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
                 continue
             i, j = protein_to_idx[p1], protein_to_idx[p2]
             i, j = sorted_pair(i, j)
-            if (i, j) in pos_pairs_set:
+            if (i, j) in skip:
                 continue
             pairs.add((i, j))
 
@@ -222,7 +223,7 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
     pos_pairs_arr = (
         np.array(sorted(pos_pairs_set), dtype=np.int64) if pos_pairs_set else np.zeros((0, 2), dtype=np.int64)
     )
-    candidates = _subsample_candidate_pairs(
+    return _subsample_candidate_pairs(
         n_proteins,
         pos_pairs_arr,
         cfg.max_candidates,
@@ -230,7 +231,6 @@ def load_candidate_network(path, protein_to_idx, pos_pairs_set, cfg: SamplingCon
         seed=cfg.seed,
         given_pairs=network_pairs,
     )
-    return exclude_positives(candidates, pos_pairs_arr, extra, n_proteins, required, cfg.seed, network_pairs)
 
 
 # ============================================================
@@ -247,13 +247,16 @@ def build_candidate_set(
     taxon_codes=None,
     go_membership=None,
     go_sizes=None,
+    exclude=None,
 ) -> np.ndarray:
-    """Return (n_cand, 2) sorted (i<=j) upper-triangle array, excluding positives. Vectorized; delegates to
-    _subsample_candidate_pairs instead of enumerating the full complement if that would exceed max_candidates.
+    """Return (n_cand, 2) sorted (i<=j) upper-triangle array, excluding positives and the `exclude` pairs.
+    Vectorized; delegates to _subsample_candidate_pairs instead of enumerating the full complement if that would
+    exceed max_candidates.
     """
     print(f"Number of unique PPIs in the positive set: {len(pos_pairs)}")
     n_pairs_full = n_proteins * (n_proteins + 1) // 2
-    n_est = n_pairs_full - len(pos_pairs)
+    excluded_keys = _excluded_keys(n_proteins, pos_pairs, exclude)
+    n_est = n_pairs_full - len(excluded_keys)
     if n_est > max_candidates:
         logging.warning(
             "Default candidate set would have ~%s pairs, exceeding --max-candidates=%s; "
@@ -273,48 +276,20 @@ def build_candidate_set(
             taxon_codes=taxon_codes,
             go_membership=go_membership,
             go_sizes=go_sizes,
+            exclude=exclude,
         )
     i_idx, j_idx = np.triu_indices(n_proteins)
-    if len(pos_pairs):
+    if len(excluded_keys):
         keys_all = i_idx.astype(np.int64) * n_proteins + j_idx.astype(np.int64)
-        pos_keys = np.sort(pos_pairs[:, 0].astype(np.int64) * n_proteins + pos_pairs[:, 1].astype(np.int64))
-        mask = ~np.isin(keys_all, pos_keys, assume_unique=True)
+        mask = ~np.isin(keys_all, excluded_keys, assume_unique=True)
         i_idx, j_idx = i_idx[mask], j_idx[mask]
     return np.stack([i_idx, j_idx], axis=1).astype(np.int64)
 
 
-def exclude_positives(candidates, positives, extra, n_proteins, required, seed, network=None):
-    if not len(extra):
-        return candidates
-
-    def pair_keys(pairs):
-        i, j = pairs.T
-        return j * (j + 1) // 2 + i
-
-    extra_keys = pair_keys(extra)
-    keys = pair_keys(candidates)
-    collisions = np.isin(keys, extra_keys)
-    if not collisions.any():
-        return candidates
-    kept = candidates[~collisions]
-    shortfall = required - len(kept)
-    if shortfall <= 0:
-        return kept
-
-    blocked = np.unique(np.concatenate([extra_keys, pair_keys(positives), keys]))
-    rng = np.random.default_rng(seed)
-    if network is None:
-        # Rank the upper triangle by column and skip blocked ranks without allocating every pair.
-        available = n_proteins * (n_proteins + 1) // 2 - len(blocked)
-        ranks = rng.choice(available, min(shortfall, available), replace=False)
-        fill = ranks + np.searchsorted(blocked - np.arange(len(blocked)), ranks, side="right")
-    else:
-        available = np.setdiff1d(pair_keys(network), blocked)
-        fill = rng.choice(available, min(shortfall, len(available)), replace=False)
-    ends = np.cumsum(np.arange(1, n_proteins + 1, dtype=np.int64))
-    j = np.searchsorted(ends, fill, side="right")
-    refill = np.column_stack((fill - j * (j + 1) // 2, j))
-    return np.concatenate([kept, refill])
+def _excluded_keys(n_proteins, pos_pairs, exclude) -> np.ndarray:
+    """Sorted unique keys i * n_proteins + j of the positives and the `exclude` pairs."""
+    pairs = pos_pairs if exclude is None else np.concatenate([pos_pairs, exclude])
+    return np.unique(pairs[:, 0].astype(np.int64) * n_proteins + pairs[:, 1].astype(np.int64))
 
 
 def candidate_pool(
@@ -322,22 +297,21 @@ def candidate_pool(
     all_pos_ppis,
     protein_to_idx,
     cfg,
-    n_neg,
     candidate_network_path=None,
     taxon_codes=None,
     go_membership=None,
     go_sizes=None,
 ):
-    """Return the ILP candidate pairs: the capped draw minus every known positive, refilled up to n_neg."""
-    # Positives of other splits, or ones dropped before sampling, must not become negatives.
+    """Return the ILP candidate pairs, excluding every known positive."""
+    # Positives of other splits, or ones dropped before sampling, must not become negatives. They are kept apart
+    # from pos_pairs, which also sets the pool's degree weights, species ratio and forced self-pairs.
     extra = pos_pairs_from_rows(
         [r for r in all_pos_ppis if r["protein1"] in protein_to_idx and r["protein2"] in protein_to_idx], protein_to_idx
     )
-    required = min(n_neg, cfg.max_candidates)
     if candidate_network_path is not None:
         pos_pairs_set = {tuple(p) for p in pos_pairs.tolist()}
-        return load_candidate_network(candidate_network_path, protein_to_idx, pos_pairs_set, cfg, extra, required)
-    candidates = build_candidate_set(
+        return load_candidate_network(candidate_network_path, protein_to_idx, pos_pairs_set, cfg, extra)
+    return build_candidate_set(
         len(protein_to_idx),
         pos_pairs,
         cfg,
@@ -346,8 +320,8 @@ def candidate_pool(
         taxon_codes=taxon_codes,
         go_membership=go_membership,
         go_sizes=go_sizes,
+        exclude=extra,
     )
-    return exclude_positives(candidates, pos_pairs, extra, len(protein_to_idx), required, cfg.seed)
 
 
 def _missing_self_pairs(n_proteins, pos_pairs) -> np.ndarray:
@@ -549,8 +523,9 @@ def _subsample_candidate_pairs(
     go_membership=None,
     go_sizes=None,
     given_pairs=None,
+    exclude=None,
 ) -> np.ndarray:
-    """Randomly draw n_target unique (i,j) pairs (i<=j), excluding positives, without materializing the full
+    """Randomly draw n_target unique (i,j) pairs (i<=j), excluding positives and the `exclude` pairs, without materializing the full
     upper-triangle. Used when the full complement is too large to enumerate.
 
     given_pairs: sample from this fixed pool (--candidate-network) instead of the whole n_proteins**2 space
@@ -561,11 +536,7 @@ def _subsample_candidate_pairs(
     so low-cap proteins aren't wasted on unusable candidates."""
     rng = np.random.default_rng(seed)
     weights = _degree_weights(pos_pairs, n_proteins)
-    pos_keys = (
-        np.sort(pos_pairs[:, 0].astype(np.int64) * n_proteins + pos_pairs[:, 1].astype(np.int64))
-        if len(pos_pairs)
-        else np.empty(0, dtype=np.int64)
-    )
+    pos_keys = _excluded_keys(n_proteins, pos_pairs, exclude)
 
     pool_keys = None
     if given_pairs is not None:
@@ -578,7 +549,7 @@ def _subsample_candidate_pairs(
     self_keys = np.empty(0, dtype=np.int64)
     if cfg.lambda_self_loop > 0:
         self_pairs = _missing_self_pairs(n_proteins, pos_pairs)
-        self_keys = np.sort(self_pairs[:, 0] * n_proteins + self_pairs[:, 1])
+        self_keys = np.setdiff1d(self_pairs[:, 0] * n_proteins + self_pairs[:, 1], pos_keys)
         if pool_keys is not None:
             # ilp_candidates: only self-pairs the supplied network contains.
             self_keys = np.intersect1d(self_keys, pool_keys)
@@ -1339,7 +1310,6 @@ def sample_negatives_ilp(
         all_pos_ppis,
         protein_to_idx,
         cfg,
-        n_neg,
         candidate_network_path,
         taxonomy_codes,
         go_membership,
