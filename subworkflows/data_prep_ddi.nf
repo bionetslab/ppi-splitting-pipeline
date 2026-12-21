@@ -1,24 +1,25 @@
-include { FETCH_DOMAIN_META; GET_LENGTHS as GET_LENGTHS_DDI; GET_LENGTHS as GET_LENGTHS_SHARED_DDI; SUBSET_FETCHED_DATA } from '../processes/data_prep'
+include { FETCH_DOMAIN_META; PFAM2GO; GET_LENGTHS as GET_LENGTHS_DDI; GET_LENGTHS as GET_LENGTHS_SHARED_DDI; SUBSET_FETCHED_DATA } from '../processes/data_prep'
 
 // DATA_PREP's DDI-mode counterpart: turns the Pfam family accessions in the
 // interaction file into sampled domain instances (sequences, species, lengths)
 // plus instances.tsv, mapping every instance to its family, clan and parent
 // protein. Families are fetched once under a shared meta, then split back out.
+// GO annotations and domain co-occurrence are per Pfam family.
 workflow DATA_PREP_DDI {
     take:
-    datasets_ch  // tuple(meta, files): ppis, sequences, species, domain_instances
+    datasets_ch  // tuple(meta, files): ppis, sequences, species, domain_instances, cooccurrence
 
     main:
     branched = datasets_ch.branch { meta, f ->
         precomputed: f.sequences && f.species && f.domain_instances
-            return tuple(meta, f.sequences, f.species, f.domain_instances)
+            return tuple(meta, f.sequences, f.species, f.domain_instances, f.cooccurrence)
         needs_fetch: true
             return tuple(meta, f.ppis)
     }
 
-    precomputed_sequences = branched.precomputed.map { meta, sequences, species, domain_instances -> tuple(meta, sequences) }
-    precomputed_species   = branched.precomputed.map { meta, sequences, species, domain_instances -> tuple(meta, species) }
-    precomputed_instances = branched.precomputed.map { meta, sequences, species, domain_instances -> tuple(meta, domain_instances) }
+    precomputed_sequences = branched.precomputed.map { meta, sequences, species, domain_instances, cooc -> tuple(meta, sequences) }
+    precomputed_species   = branched.precomputed.map { meta, sequences, species, domain_instances, cooc -> tuple(meta, species) }
+    precomputed_instances = branched.precomputed.map { meta, sequences, species, domain_instances, cooc -> tuple(meta, domain_instances) }
     precomputed_lengths   = GET_LENGTHS_DDI(precomputed_sequences)
 
     // protein1/protein2 hold Pfam family accessions in DDI mode.
@@ -52,6 +53,11 @@ workflow DATA_PREP_DDI {
     )
     shared_lengths = GET_LENGTHS_SHARED_DDI(shared_fetch.sequences)
 
+    go_ch = PFAM2GO(
+        params.pfam2go ? file(params.pfam2go, checkIfExists: true) : [],
+        params.go_obo  ? file(params.go_obo,  checkIfExists: true) : [],
+    )
+
     subset_out = SUBSET_FETCHED_DATA(
         branched.needs_fetch,
         shared_fetch.sequences.map       { meta, f -> f }.first(),
@@ -63,10 +69,13 @@ workflow DATA_PREP_DDI {
 
     emit:
     sequences      = precomputed_sequences.mix(subset_out.sequences)
-    go_annotations = datasets_ch.map { meta, f -> tuple(meta, []) }
+    go_annotations = datasets_ch.combine(go_ch).map { meta, f, go -> tuple(meta, go) }
     species        = precomputed_species.mix(subset_out.species)
     lengths        = precomputed_lengths.mix(subset_out.lengths)
     instances      = precomputed_instances.mix(subset_out.instances)
+    // A precomputed row skips the Pfam pass that counts it, so it gets the supplied file or [].
+    cooccurrence   = branched.precomputed.map { meta, sequences, species, domain_instances, cooc -> tuple(meta, cooc) }
+        .mix(branched.needs_fetch.combine(shared_fetch.cooccurrence.map { meta, f -> f }).map { meta, ppis, f -> tuple(meta, f) })
     // At most one item, under the "_shared" meta: never join() it per dataset.
     dropped_families = shared_fetch.dropped_families
 }
