@@ -112,9 +112,6 @@ random,data/ddis.csv,random,uniform,
 For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
 their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
 
-An optional `cooccurrence` column (an earlier run's `_shared/data/cooccurrence.tsv`, from the same Pfam release as the
-dataset) adds the domain co-occurrence bias table to rows that supply precomputed input files instead of fetching them.
-
 ### Run the pipeline
 
 ```
