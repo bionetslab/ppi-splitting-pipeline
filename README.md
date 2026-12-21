@@ -86,12 +86,12 @@ profiles {
 
 Each source of randomness has its own seed:
 
-| Parameter         | Default | Controls                                                                  |
-|-------------------|---------|---------------------------------------------------------------------------|
-| `--split_seed`    | 1234    | KaHIP partitioning, the split ILP solver, and `split_method=random`       |
+| Parameter         | Default | Controls                                                                                        |
+|-------------------|---------|-------------------------------------------------------------------------------------------------|
+| `--split_seed`    | 1234    | KaHIP partitioning, the split ILP solver, and `split_method=random`                             |
 | `--sampling_seed` | 42      | Negative sampling (degree-preserving, uniform, and the ILP sampler) and the DDI instance sample |
-| `--training_seed` | 42      | Baseline RandomForest classifier                                          |
-| `--bias_seed`     | 42      | Bias diagnostics and heatmap subsampling (analysis only)                  |
+| `--training_seed` | 42      | Baseline RandomForest classifier                                                                |
+| `--bias_seed`     | 42      | Bias diagnostics and heatmap subsampling (analysis only)                                        |
 
 `--robustness_test` runs every combination of three hard-coded seeds per source
 (split: 1234, 1, 2; sampling: 42, 1, 2; training: 42, 1, 2), i.e. 3 partitions, 9 negative
