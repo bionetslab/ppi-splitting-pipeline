@@ -52,10 +52,13 @@ def read_labelled(path):
 
 
 def reconstruct(split, csv_path, all_pos_ppis, lambdas, seed, species_path, go_path, candidate_network=None,
-                pool_factor=4):
+                pool_factor=4, no_self_pairs=False):
     """Return one diagnostics row, rebuilding the context exactly like sample_negatives_ilp.sample_negatives_ilp()."""
     pos_rows, neg_rows = read_labelled(csv_path)
-    cfg = SamplingConfig(**lambdas, seed=seed, max_candidates=pool_factor * len(pos_rows))
+    # Same as sample_negatives_ilp.config_from_args: --no-self-pairs zeroes the self-loop term.
+    if no_self_pairs:
+        lambdas = {**lambdas, "lambda_self_loop": 0.0}
+    cfg = SamplingConfig(**lambdas, seed=seed, max_candidates=pool_factor * len(pos_rows), no_self_pairs=no_self_pairs)
     protein_to_idx, idx_to_protein = build_protein_index(pos_rows)
     pos_pairs = pos_pairs_from_rows(pos_rows, protein_to_idx)
 
@@ -123,6 +126,8 @@ def main():
     ap.add_argument("--data-dir", type=Path, default=None,
                     help="Where the samplesheet's ppis/species/go_annotations files are, if not at the paths it gives "
                          "(default: the fetched <results>/<id>/data/ files)")
+    ap.add_argument("--no-self-pairs", action="store_true",
+                    help="The run's --no_self_pairs; a row's no_self_pairs value overrides it")
     ap.add_argument("--out", required=True, help="Output TSV")
     args = ap.parse_args()
 
@@ -142,6 +147,8 @@ def main():
                 all_pos = read_ppis(ppis)
             else:
                 all_pos = None
+            row_flag = (ss.get("no_self_pairs") or "").strip().lower()
+            no_self_pairs = row_flag == "true" if row_flag else args.no_self_pairs
             network = ss.get("candidate_network") or None
             if network and args.data_dir is not None:
                 network = args.data_dir / Path(network).name
@@ -154,7 +161,7 @@ def main():
                 for split in SPLITS:
                     print(f"{id_} {split_seed}/{sampling_seed} {split} ...", file=sys.stderr, flush=True)
                     row = reconstruct(split, seed_dir / f"{split}.csv", seed_pos, lambdas_from(ss), sampling_seed,
-                                      species, go, network, int(ss.get("neg_ilp_pool_factor") or 4))
+                                      species, go, network, int(ss.get("neg_ilp_pool_factor") or 4), no_self_pairs)
                     rows.append({"Sample": f"{mqc_sample(id_, split)}_split{split_seed}_sampling{sampling_seed}",
                                  "ID": id_, "split_seed": split_seed, "sampling_seed": sampling_seed, **row})
 
