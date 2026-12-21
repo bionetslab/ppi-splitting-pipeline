@@ -554,6 +554,8 @@ def _subsample_candidate_pairs(
             # ilp_candidates: only self-pairs the supplied network contains.
             self_keys = np.intersect1d(self_keys, pool_keys)
     remaining = max(n_target - len(self_keys), 0)
+    # The draws skip the forced self-pairs too, or a drawn duplicate would leave the pool short.
+    taken_keys = np.union1d(pos_keys, self_keys)
 
     if taxon_codes is not None:
         same_ratio = _positive_same_species_fraction(pos_pairs, taxon_codes)
@@ -562,7 +564,7 @@ def _subsample_candidate_pairs(
         same_keys = _fill_stratum(
             rng,
             n_proteins,
-            pos_keys,
+            taken_keys,
             n_same,
             taxon_codes=taxon_codes,
             want_same=True,
@@ -574,7 +576,7 @@ def _subsample_candidate_pairs(
         cross_keys = _fill_stratum(
             rng,
             n_proteins,
-            pos_keys,
+            taken_keys,
             n_cross,
             taxon_codes=taxon_codes,
             want_same=False,
@@ -586,7 +588,7 @@ def _subsample_candidate_pairs(
         drawn_keys = np.union1d(same_keys, cross_keys)
         shortfall = remaining - len(drawn_keys)
         if shortfall > 0:
-            exclude = np.union1d(pos_keys, np.union1d(self_keys, drawn_keys))
+            exclude = np.union1d(taken_keys, drawn_keys)
             drawn_keys = np.union1d(
                 drawn_keys,
                 _fill_stratum(
@@ -602,7 +604,7 @@ def _subsample_candidate_pairs(
         drawn_keys = _fill_stratum(
             rng,
             n_proteins,
-            pos_keys,
+            taken_keys,
             remaining,
             go_membership=go_membership,
             go_sizes=go_sizes,
