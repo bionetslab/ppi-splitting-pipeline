@@ -149,9 +149,6 @@ def main():
                 all_pos = None
             row_flag = (ss.get("no_self_pairs") or "").strip().lower()
             no_self_pairs = row_flag == "true" if row_flag else args.no_self_pairs
-            network = ss.get("candidate_network") or None
-            if network and args.data_dir is not None:
-                network = args.data_dir / Path(network).name
             for seed_dir in sorted(run_dir.glob("robustness/split*/sampling*")):
                 split_seed = int(seed_dir.parent.name.removeprefix("split"))
                 sampling_seed = int(seed_dir.name.removeprefix("sampling"))
@@ -161,7 +158,8 @@ def main():
                 for split in SPLITS:
                     print(f"{id_} {split_seed}/{sampling_seed} {split} ...", file=sys.stderr, flush=True)
                     row = reconstruct(split, seed_dir / f"{split}.csv", seed_pos, lambdas_from(ss), sampling_seed,
-                                      species, go, network, int(ss.get("neg_ilp_pool_factor") or 4), no_self_pairs)
+                                      # main.nf drops candidate_network for plain ilp rows
+                                      species, go, None, int(ss.get("neg_ilp_pool_factor") or 4), no_self_pairs)
                     rows.append({"Sample": f"{mqc_sample(id_, split)}_split{split_seed}_sampling{sampling_seed}",
                                  "ID": id_, "split_seed": split_seed, "sampling_seed": sampling_seed, **row})
 
