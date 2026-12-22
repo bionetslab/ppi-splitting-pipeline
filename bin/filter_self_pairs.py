@@ -7,7 +7,6 @@ Example:
 
 import argparse
 import csv
-import shutil
 import sys
 
 from utils import write_ppi_csv
@@ -27,10 +26,7 @@ def main():
         reader = csv.DictReader(fh)
         rows = list(reader)
     kept = drop_self_pairs(rows)
-    if len(kept) == len(rows):
-        shutil.copyfile(args.input_csv, args.output_csv)
-    else:
-        write_ppi_csv(kept, args.output_csv, reader.fieldnames)
+    write_ppi_csv(kept, args.output_csv, reader.fieldnames)
     print(f"{args.input_csv}: dropped {len(rows) - len(kept):,} self pairs, kept {len(kept):,}", file=sys.stderr)
 
 
