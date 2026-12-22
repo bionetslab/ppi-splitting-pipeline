@@ -6,7 +6,7 @@ pool isn't saved but is deterministic (sorted protein index, --seed = sampling s
 see processes/negative_sampling.nf), so it is rebuilt with sample_negatives_ilp.py's own functions and every term is
 evaluated at the saved negatives instead of re-solving. Like the sampler, the pool excludes every known positive.
 
-Writes one row per (ILP-sampled samplesheet row, split seed, sampling seed, split). test_realistic negatives are
+Writes one row per (ilp or ilp_candidates negative set, split seed, sampling seed, split). test_realistic negatives are
 sampled uniformly, so it has no row (as in the pipeline).
 
 Example:
@@ -134,7 +134,8 @@ def main():
     rows = []
     with open(args.samplesheet) as fh:
         for ss in csv.DictReader(fh):
-            if ss["negative_sampling_method"] != "ilp":
+            negsets = [n for n in ss["negative_sampling_method"].split(",") if n]
+            if not {"ilp", "ilp_candidates"} & set(negsets):
                 continue
             id_, run_dir = ss["id"], args.results / ss["id"]
             if ss.get("go_annotations"):
@@ -149,19 +150,29 @@ def main():
                 all_pos = None
             row_flag = (ss.get("no_self_pairs") or "").strip().lower()
             no_self_pairs = row_flag == "true" if row_flag else args.no_self_pairs
-            for seed_dir in sorted(run_dir.glob("robustness/split*/sampling*")):
-                split_seed = int(seed_dir.parent.name.removeprefix("split"))
-                sampling_seed = int(seed_dir.name.removeprefix("sampling"))
-                # --precomputed_split without ppis: the sampler's known positives are the three given splits.
-                seed_pos = all_pos if all_pos is not None else [
-                    r for s in SPLITS for r in read_labelled(seed_dir / f"{s}.csv")[0]]
-                for split in SPLITS:
-                    print(f"{id_} {split_seed}/{sampling_seed} {split} ...", file=sys.stderr, flush=True)
-                    row = reconstruct(split, seed_dir / f"{split}.csv", seed_pos, lambdas_from(ss), sampling_seed,
-                                      # main.nf drops candidate_network for plain ilp rows
-                                      species, go, None, int(ss.get("neg_ilp_pool_factor") or 4), no_self_pairs)
-                    rows.append({"Sample": f"{mqc_sample(id_, split)}_split{split_seed}_sampling{sampling_seed}",
-                                 "ID": id_, "split_seed": split_seed, "sampling_seed": sampling_seed, **row})
+            network = ss.get("candidate_network") or None
+            if network and args.data_dir is not None:
+                network = args.data_dir / Path(network).name
+            for negset in ("ilp", "ilp_candidates"):
+                if negset not in negsets:
+                    continue
+                # Same file and label suffix as negsetSuffix() in functions/negsets.nf.
+                suffix = f"_{negset}" if len(negsets) > 1 else ""
+                name = id_ + suffix
+                for seed_dir in sorted(run_dir.glob("robustness/split*/sampling*")):
+                    split_seed = int(seed_dir.parent.name.removeprefix("split"))
+                    sampling_seed = int(seed_dir.name.removeprefix("sampling"))
+                    # --precomputed_split without ppis: the sampler's known positives are the three given splits.
+                    seed_pos = all_pos if all_pos is not None else [
+                        r for s in SPLITS for r in read_labelled(seed_dir / f"{s}{suffix}.csv")[0]]
+                    for split in SPLITS:
+                        print(f"{name} {split_seed}/{sampling_seed} {split} ...", file=sys.stderr, flush=True)
+                        # main.nf drops candidate_network for plain ilp
+                        row = reconstruct(split, seed_dir / f"{split}{suffix}.csv", seed_pos, lambdas_from(ss),
+                                          sampling_seed, species, go, network if negset == "ilp_candidates" else None,
+                                          int(ss.get("neg_ilp_pool_factor") or 4), no_self_pairs)
+                        rows.append({"Sample": f"{mqc_sample(name, split)}_split{split_seed}_sampling{sampling_seed}",
+                                     "ID": name, "split_seed": split_seed, "sampling_seed": sampling_seed, **row})
 
     with open(args.out, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=["Sample", "ID", "split_seed", "sampling_seed"] + DIAG_COLUMNS,
