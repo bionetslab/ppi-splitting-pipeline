@@ -75,7 +75,7 @@ shared by all of them. Such a row gets a `_<method>` suffix on its output files 
 
 | Column          | Default                     | Effect |
 |-----------------|-----------------------------|--------|
-| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a protein with itself from positives and negatives. Not with `--precomputed_split` or `--bias_only`. |
+| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a protein with itself from positives and negatives. With `--precomputed_split` only from the negatives. Not with `--bias_only`. |
 
 Solvers and the Gurobi license are run-wide parameters, not samplesheet columns: `--ilp_solver`, `--neg_ilp_solver`, `--gurobi_license path/to/gurobi.lic`.
 
@@ -118,7 +118,7 @@ their positive degree in negatives and families with one or two DDIs too few, so
 
 | Column          | Default                     | Effect |
 |-----------------|-----------------------------|--------|
-| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a Pfam family with itself from positives and negatives. Not with `--precomputed_split` or `--bias_only`. |
+| `no_self_pairs` | `false` (`--no_self_pairs`) | Drops pairs of a Pfam family with itself from positives and negatives. With `--precomputed_split` only from the negatives. Not with `--bias_only`. |
 
 ### Run the pipeline
 

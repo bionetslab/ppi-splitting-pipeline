@@ -164,8 +164,8 @@ def buildDatasetsChannel() {
     def rows = samplesheetToList(params.samplesheet, "${moduleDir}/assets/schema_input.json")
     rows.each { r ->
         def row_flag = r[fields.indexOf("no_self_pairs")]
-        if ((isGiven(row_flag) ? row_flag : params.no_self_pairs) && (params.bias_only || params.precomputed_split)) {
-            error("Dataset '${r[0]}': no_self_pairs can't be combined with --bias_only or --precomputed_split.")
+        if ((isGiven(row_flag) ? row_flag : params.no_self_pairs) && params.bias_only) {
+            error("Dataset '${r[0]}': no_self_pairs can't be combined with --bias_only.")
         }
     }
 
@@ -320,8 +320,9 @@ workflow PPI_SPLITTING {
     }
 
     // no_self_pairs rows continue with self-pair-free ppis and candidate_network files.
+    // --precomputed_split keeps the given positives as they are; the samplers still skip self pairs.
     self_pairs = validated_ch.branch { meta, f ->
-        drop: meta.no_self_pairs
+        drop: meta.no_self_pairs && !params.precomputed_split
         keep: true
     }
     no_self = FILTER_SELF_PAIRS(self_pairs.drop.map { meta, f -> tuple(meta, f.ppis, f.candidate_network) })
