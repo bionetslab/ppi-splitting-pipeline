@@ -1,16 +1,12 @@
-%% Render with nf-metro 1.1.0, then renumber the sections in pipeline order (nf-metro numbers them by column):
-%%   nf-metro render source_metromap_ddi --animate --responsive --embed-font --y-spacing 56 -o metro_map_ddi.svg
-%%   sed -i -E 's/("split_positives">)4</\13</; s/("sample_negatives">)6</\14</; s/("train_baseline">)3</\15</; s/("qc">)5</\16</' metro_map_ddi.svg
-%% The _after stations are invisible; they keep the lines clear of the sampler labels.
+%%metro animate: true
+%%metro theme: washington-metro
 %%metro font_scale: 1.3
 %%metro track_gap: 1
 %%metro mode: light
-%%metro style: seqera
 %%metro line: pos_random_neg_random | Maximally biased | #ffb000
 %%metro line: pos_kahip_neg_random | Similarity-reduced | #fe6100
 %%metro line: pos_ilp_neg_random | ILP split | #dc267f
 %%metro line: pos_ilp_neg_ilp | ILP split + ILP sampling | #785ef0
-%%metro legend: br
 %%metro grid: data_prep | 0,0
 %%metro grid: clustering | 1,0
 %%metro grid: split_positives | 2,0

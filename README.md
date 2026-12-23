@@ -5,7 +5,11 @@ Automated leakage-aware splitting of a protein–protein interaction (PPI) or do
 Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/wiki) for more information.
 
 
-![Pipeline overview](metro_map.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="metro_maps/metro_map_ppi_dark.svg?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="metro_maps/metro_map_ppi_light.svg?v=5">
+  <img alt="PPI Pipeline Overview" src="metro_maps/metro_map_ppi_dark.svg?v=5">
+</picture>
 
 ---
 
@@ -85,7 +89,11 @@ nextflow run main.nf --samplesheet samplesheet.csv --outdir results -profile doc
 
 ## Quick Start: DDI
 
-![DDI mode overview](metro_map_ddi.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="metro_maps/metro_map_ddi_dark.svg?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="metro_maps/metro_map_ddi_light.svg?v=5">
+  <img alt="DDI Pipeline Overview" src="metro_maps/metro_map_ddi_dark.svg?v=5">
+</picture>
 
 ### Input DDI File
 
