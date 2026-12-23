@@ -1,7 +1,8 @@
+%%metro animate: true
+%%metro theme: washington-metro
 %%metro font_scale: 1.3
 %%metro track_gap: 1
 %%metro mode: light
-%%metro style: seqera
 %%metro line: pos_random_neg_random | Maximally biased | #ffb000
 %%metro line: pos_kahip_neg_random | Similarity-reduced | #fe6100
 %%metro line: pos_ilp_neg_random | ILP split | #dc267f

@@ -117,6 +117,7 @@ def main():
     ap.add_argument("--fasta", required=True, help="this split's instance FASTA")
     ap.add_argument("--output", required=True, help="output instance-level labelled CSV")
     ap.add_argument("--split-name", required=True, help="train | val | test_balanced | test_realistic")
+    ap.add_argument("--no-self-pairs", action="store_true", help="drop negative family pairs of a family with itself")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--id", required=True, help="Dataset ID, for MultiQC tagging")
     ap.add_argument(
@@ -135,7 +136,7 @@ def main():
     rows = read_ppis(args.labelled)
     header = read_header(args.labelled)
     pos_rows = [r for r in rows if int(r["label"]) == 1]
-    neg_rows = [r for r in rows if int(r["label"]) == 0]
+    neg_rows = [r for r in rows if int(r["label"]) == 0 and not (args.no_self_pairs and r["protein1"] == r["protein2"])]
 
     with open(args.examples) as fh:
         examples = csv.DictReader(fh)
