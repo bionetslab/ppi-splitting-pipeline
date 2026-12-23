@@ -27,6 +27,11 @@ SHARED_SECTIONS = [
     "pos_neg_bar",
     "classifier_metrics_test_balanced",  # train_classifier.py: classifier_metrics_<test set>
     "classifier_metrics_test_realistic",
+    "classifier_metrics_test_balanced_family",
+    "classifier_metrics_test_realistic_family",
+    "ddi_examples_stats",
+    "ddi_examples_ilp",
+    "ddi_expand_stats",
     "neg_ilp_diagnostics",
     "neg_ilp_residuals",
 ]
@@ -83,7 +88,11 @@ def rewrite_tsv(lines, exact, prefixed):
 def write_config(path, order):
     """report_section_order: general stats, shared sections, then each per-dataset kind in dataset order.
     Ids of sections a run does not produce are listed too; MultiQC ignores them."""
-    ranked = SHARED_SECTIONS + [f"{kind}_{label}" for kind in DATASET_KINDS for label in order]
+    ranked = list(SHARED_SECTIONS)
+    for kind in DATASET_KINDS:
+        ranked += [f"{kind}_{label}" for label in order]
+        if kind == "bias_scatter":
+            ranked.append("degree_ratio")  # run-wide section
     # Base well above MultiQC's defaults (10, 20, ...) so no unlisted section ties; higher renders first.
     base, step = 100000, 10
     with open(path, "w") as fh:

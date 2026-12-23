@@ -65,7 +65,7 @@ def main():
         if missing:
             print(f"  {len(missing)} proteins have no embedding, their pairs are dropped: {sorted(missing)[:5]}",
                   file=sys.stderr)
-        results = train_and_evaluate(*csvs, embeddings, args.training_seed)
+        results, _ = train_and_evaluate(*csvs, embeddings, args.training_seed)
 
         out = args.outdir / id_
         out.mkdir(parents=True, exist_ok=True)

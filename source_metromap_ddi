@@ -1,0 +1,141 @@
+%% Render with nf-metro 1.1.0, then renumber the sections in pipeline order (nf-metro numbers them by column):
+%%   nf-metro render source_metromap_ddi --animate --responsive --embed-font --y-spacing 56 -o metro_map_ddi.svg
+%%   sed -i -E 's/("split_positives">)4</\13</; s/("sample_negatives">)6</\14</; s/("train_baseline">)3</\15</; s/("qc">)5</\16</' metro_map_ddi.svg
+%% The _after stations are invisible; they keep the lines clear of the sampler labels.
+%%metro font_scale: 1.3
+%%metro track_gap: 1
+%%metro mode: light
+%%metro style: seqera
+%%metro line: pos_random_neg_random | Maximally biased | #ffb000
+%%metro line: pos_kahip_neg_random | Similarity-reduced | #fe6100
+%%metro line: pos_ilp_neg_random | ILP split | #dc267f
+%%metro line: pos_ilp_neg_ilp | ILP split + ILP sampling | #785ef0
+%%metro legend: br
+%%metro grid: data_prep | 0,0
+%%metro grid: clustering | 1,0
+%%metro grid: split_positives | 2,0
+%%metro grid: sample_negatives | 3,0
+%%metro grid: train_baseline | 1,1
+%%metro grid: qc | 2,1
+
+graph LR
+    subgraph data_prep [Data Prep]
+        fetch_pfam([Fetch Domains])
+    end
+
+    subgraph clustering [Similarity-based partitioning]
+        run_blast([Run BLAST])
+        make_metis([Make METIS])
+        run_kahip_k3([Run KaHIP (k=3)])
+        run_kahip_k100([Run KaHIP (k=100)])
+
+        run_blast -->|pos_kahip_neg_random| make_metis
+        run_blast -->|pos_ilp_neg_random| make_metis
+        run_blast -->|pos_ilp_neg_ilp| make_metis
+
+        make_metis -->|pos_kahip_neg_random| run_kahip_k3
+        make_metis -->|pos_ilp_neg_random| run_kahip_k100
+        make_metis -->|pos_ilp_neg_ilp| run_kahip_k100
+    end
+
+    subgraph split_positives [Split Positives]
+        solve_ilp([Solve ILP])
+        sort_ppis([Sort DDIs])
+        split_random([Split Random])
+        cdhit2d([CD-HIT-2D])
+        select_examples([Select Examples])
+
+        sort_ppis -->|pos_kahip_neg_random| cdhit2d
+        solve_ilp -->|pos_ilp_neg_random| cdhit2d
+        solve_ilp -->|pos_ilp_neg_ilp| cdhit2d
+
+    end
+
+    subgraph sample_negatives [Sample Negatives]
+    	sample_negatives_uniform([Random, uniform])
+        _after_uniform[ ]
+        _after2_uniform[ ]
+    	sample_negatives_degree([Random, degree-\npreserving or uniform])
+        _after_degree[ ]
+        _after2_degree[ ]
+        sample_negatives_ilp([Solve ILP for bias-minimization])
+        _after_ilp[ ]
+        _after2_ilp[ ]
+        expand_negatives([Expand Negatives])
+
+        sample_negatives_ilp -->|pos_ilp_neg_ilp| _after_ilp
+        sample_negatives_degree -->|pos_kahip_neg_random| _after_degree
+        sample_negatives_degree -->|pos_ilp_neg_random| _after_degree
+        sample_negatives_uniform -->|pos_kahip_neg_random| _after_uniform
+        sample_negatives_uniform -->|pos_ilp_neg_random| _after_uniform
+        sample_negatives_uniform -->|pos_ilp_neg_ilp| _after_uniform
+        sample_negatives_uniform -->|pos_random_neg_random| _after_uniform
+        _after_ilp -->|pos_ilp_neg_ilp| _after2_ilp
+        _after2_ilp -->|pos_ilp_neg_ilp| expand_negatives
+        _after_degree -->|pos_kahip_neg_random| _after2_degree
+        _after2_degree -->|pos_kahip_neg_random| expand_negatives
+        _after_degree -->|pos_ilp_neg_random| _after2_degree
+        _after2_degree -->|pos_ilp_neg_random| expand_negatives
+        _after_uniform -->|pos_kahip_neg_random| _after2_uniform
+        _after2_uniform -->|pos_kahip_neg_random| expand_negatives
+        _after_uniform -->|pos_ilp_neg_random| _after2_uniform
+        _after2_uniform -->|pos_ilp_neg_random| expand_negatives
+        _after_uniform -->|pos_ilp_neg_ilp| _after2_uniform
+        _after2_uniform -->|pos_ilp_neg_ilp| expand_negatives
+        _after_uniform -->|pos_random_neg_random| _after2_uniform
+        _after2_uniform -->|pos_random_neg_random| expand_negatives
+    end
+
+    subgraph train_baseline [Train Baseline]
+        embed_sequences([Embed Sequences])
+        train_classifier([Train Classifier])
+
+        embed_sequences -->|pos_kahip_neg_random| train_classifier
+        embed_sequences -->|pos_ilp_neg_random| train_classifier
+        embed_sequences -->|pos_ilp_neg_ilp| train_classifier
+        embed_sequences -->|pos_random_neg_random| train_classifier
+    end
+
+    subgraph qc [QC]
+        bias_analysis([Bias Analysis])
+        multiqc([MultiQC Report])
+
+        bias_analysis -->|pos_kahip_neg_random| multiqc
+        bias_analysis -->|pos_ilp_neg_random| multiqc
+        bias_analysis -->|pos_ilp_neg_ilp| multiqc
+        bias_analysis -->|pos_random_neg_random| multiqc
+    end
+
+
+    %% Inter-section edges
+    cdhit2d -->|pos_kahip_neg_random| select_examples
+    cdhit2d -->|pos_ilp_neg_random| select_examples
+    cdhit2d -->|pos_ilp_neg_ilp| select_examples
+    split_random -->|pos_random_neg_random| select_examples
+    expand_negatives -->|pos_random_neg_random| embed_sequences
+    expand_negatives -->|pos_kahip_neg_random| embed_sequences
+    expand_negatives -->|pos_ilp_neg_random| embed_sequences
+    expand_negatives -->|pos_ilp_neg_ilp| embed_sequences
+    fetch_pfam -->|pos_kahip_neg_random| run_blast
+    fetch_pfam -->|pos_ilp_neg_random| run_blast
+    fetch_pfam -->|pos_ilp_neg_ilp| run_blast
+
+    fetch_pfam -->|pos_random_neg_random| split_random
+    run_kahip_k3 -->|pos_kahip_neg_random| sort_ppis
+    run_kahip_k100 -->|pos_ilp_neg_random| solve_ilp
+    run_kahip_k100 -->|pos_ilp_neg_ilp| solve_ilp
+
+    select_examples -->|pos_kahip_neg_random| sample_negatives_degree
+    select_examples -->|pos_ilp_neg_random| sample_negatives_degree
+    select_examples -->|pos_ilp_neg_ilp| sample_negatives_ilp
+    select_examples -->|pos_random_neg_random| sample_negatives_uniform
+    select_examples -->|pos_kahip_neg_random| sample_negatives_uniform
+    select_examples -->|pos_ilp_neg_random| sample_negatives_uniform
+    select_examples -->|pos_ilp_neg_ilp| sample_negatives_uniform
+
+
+
+    embed_sequences -->|pos_kahip_neg_random| bias_analysis
+    embed_sequences -->|pos_ilp_neg_random| bias_analysis
+    embed_sequences -->|pos_ilp_neg_ilp| bias_analysis
+    embed_sequences -->|pos_random_neg_random| bias_analysis

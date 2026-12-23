@@ -1,19 +1,22 @@
 // One task per (dataset, attribute, negative set).
 process BIAS_ANALYSIS {
-    // Per negative set: the filename carries no set name. --bias_only samples nothing, so no set folder.
-    publishDir(path: { "${params.outdir}/${meta.id}/bias" + (params.bias_only ? "" : "/${negset}") }, mode: 'copy')
+    // The bias table filenames carry no negative-set name.
+    publishDir(path: { "${params.outdir}/${meta.id}/bias/${negset}" }, mode: 'copy')
     tag "${meta.id}_${negset}_${attribute}"
     label 'error_retry'
 
     input:
     tuple val(meta), val(attribute), val(negset),
           path(train_csv), path(val_csv), path(test_balanced_csv), path(test_realistic_csv),
-          path(blast_tsv), path(embeddings), path(go_annotations), path(species)
+          path(blast_tsv), path(embeddings), path(go_annotations), path(species), path(cooccurrence)
 
     output:
     tuple val(meta), val(negset), path("*_bias_mqc.tsv"), emit: mqc, optional: true
 
     script:
+    // [] for a --bias_only DDI row without GO, or for a DDI row without a Pfam fetch or a supplied co-occurrence file.
+    def go_arg = go_annotations ? "--go_annotations  ${go_annotations}" : ''
+    def cooc_arg = cooccurrence ? "--cooccurrence    ${cooccurrence}" : ''
     """
     bias_analysis.py \\
         --attribute       ${attribute} \\
@@ -23,8 +26,9 @@ process BIAS_ANALYSIS {
         --test_realistic  ${test_realistic_csv} \\
         --blast           ${blast_tsv} \\
         --embeddings      ${embeddings} \\
-        --go_annotations  ${go_annotations} \\
+        ${go_arg} \\
         --species         ${species} \\
+        ${cooc_arg} \\
         --seed            ${params.bias_seed}
     """
 }
@@ -42,6 +46,32 @@ process COLLECT_BIAS {
     script:
     """
     collect_bias.py ${tsvs} --id ${id}
+    """
+}
+
+// Run-wide: one manifest row per (dataset, negative set) label; every label
+// brings its four split CSVs in SPLITS order, so files[4*i .. 4*i+3] belong to labels[i].
+process DEGREE_RATIO_PLOT {
+    tag "degree_ratio"
+
+    input:
+    val  labels
+    path files, stageAs: "?/*"
+    val  mqc_order  // comma-joined display labels, in report order
+
+    output:
+    tuple val("degree_ratio"), path("degree_ratio_mqc.html"), emit: mqc
+
+    script:
+    def rows = [labels, files.collate(4)].transpose().collect { l, fs -> ([l] + fs).join(' ') }.join(' ')
+    """
+    printf '%s %s %s %s %s\\n' ${rows} > manifest.txt
+    plot_degree_ratio.py --manifest manifest.txt --mqc-order '${mqc_order}' ${params.ddi_mode ? "--ddi" : ""}
+    """
+
+    stub:
+    """
+    touch degree_ratio_mqc.html
     """
 }
 
@@ -122,7 +152,7 @@ process MULTIQC {
 
     multiqc relabelled \\
         -c multiqc_config.yml \\
-        --title "PPI Splitting Pipeline" \\
+        --title "${params.ddi_mode ? 'DDI' : 'PPI'} Splitting Pipeline" \\
         --filename multiqc_report.html
     """
 }

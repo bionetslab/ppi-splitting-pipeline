@@ -16,20 +16,16 @@ import cvxpy as cp
 import numpy as np
 
 from utils import (
+    expand_members,
+    instances_by_family,
+    parse_kahip_partition,
     read_fasta,
-    read_node_mapping,
-    read_partition,
+    read_instances,
     read_ppis,
+    sorted_pair,
     write_fasta,
     write_ppi_csv,
 )
-
-
-def parse_kahip_partition(partition_path, node_mapping_path):
-    """Return {protein_id: cluster_id} from a KaHIP partition + node mapping."""
-    node_to_prot = read_node_mapping(node_mapping_path)
-    partition_list = read_partition(partition_path)
-    return {node_to_prot[nid]: partition_list[nid - 1] for nid in node_to_prot if nid - 1 < len(partition_list)}
 
 
 def build_matrices(clusters_list, protein_to_cluster, ppi_rows):
@@ -58,7 +54,7 @@ def build_matrices(clusters_list, protein_to_cluster, ppi_rows):
         if i == j:
             intra_ppi[i] += 1
         else:
-            cross_ppi[min(i, j), max(i, j)] += 1
+            cross_ppi[sorted_pair(i, j)] += 1
 
     return cross_ppi, intra_ppi
 
@@ -196,6 +192,10 @@ def main():
     ap.add_argument("--fasta", required=True, help="Protein FASTA")
     ap.add_argument("--partition", required=True, help="KaHIP partition file")
     ap.add_argument("--node_mapping", required=True, help="KaHIP node_mapping.tsv (node_id -> protein_id)")
+    ap.add_argument(
+        "--instances",
+        help="instances.tsv (DDI mode only): maps families to clans and domain instances",
+    )
     ap.add_argument("--train-split", type=float, default=0.8)
     ap.add_argument("--val-split", type=float, default=0.1)
     ap.add_argument("--test-split", type=float, default=0.1)
@@ -211,16 +211,22 @@ def main():
     names = ["train", "val", "test"]
     assert abs(sum(splits) - 1.0) < 1e-6, "Split fractions must sum to 1"
 
+    inst_rows = read_instances(args.instances) if args.instances else None
+    members = instances_by_family(inst_rows) if inst_rows else None
+
     print("Loading PPIs …", file=sys.stderr)
     ppi_rows = read_ppis(args.ppis)
 
     print("Reading FASTA …", file=sys.stderr)
     seqs = read_fasta(args.fasta)
-    all_proteins = sorted({p for row in ppi_rows for p in (row["protein1"], row["protein2"])} & set(seqs))
+    seq_ids = set(seqs)
+    # DDI mode: a family is usable iff at least one of its instances has a sequence.
+    all_nodes = {p for row in ppi_rows for p in (row["protein1"], row["protein2"])}
+    all_proteins = sorted(n for n in all_nodes if expand_members({n}, members) & seq_ids)
     print(f"  {len(all_proteins):,} proteins with sequences", file=sys.stderr)
 
     print("Parsing KaHIP partition …", file=sys.stderr)
-    protein_to_cluster = parse_kahip_partition(args.partition, args.node_mapping)
+    protein_to_cluster = parse_kahip_partition(args.partition, args.node_mapping, inst_rows)
     protein_to_cluster = {p: protein_to_cluster[p] for p in all_proteins if p in protein_to_cluster}
 
     clusters_list = sorted(set(protein_to_cluster.values()))
@@ -272,7 +278,7 @@ def main():
         rows = split_rows[name]
         proteins = {p for row in rows for p in (row["protein1"], row["protein2"])}
         write_ppi_csv(rows, f"{name}.csv")
-        write_fasta(seqs, proteins, f"{name}.fasta")
+        write_fasta(seqs, expand_members(proteins, members), f"{name}.fasta")
         print(f"  {name}: {len(rows):,} PPIs, {len(proteins):,} proteins", file=sys.stderr)
         split_results.append({"name": name, "n_ppis": len(rows)})
 

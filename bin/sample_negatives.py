@@ -24,11 +24,11 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from utils import read_ppis, write_neg_mqc
+from utils import read_ppis, sorted_pair, write_neg_mqc
 
 
 def _positive_set(rows):
-    return {(min(r["protein1"], r["protein2"]), max(r["protein1"], r["protein2"])) for r in rows}
+    return {sorted_pair(r["protein1"], r["protein2"]) for r in rows}
 
 
 def _stub_pool(rows):
@@ -39,7 +39,7 @@ def _stub_pool(rows):
     return [p for p, d in degree.items() for _ in range(d)]
 
 
-def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42):
+def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42, exclude=frozenset()):
     """Sample ratio * len(rows) negatives.
 
     degree_weighted=True  uses a stub pool (protein appears degree(p) times),
@@ -47,7 +47,7 @@ def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42):
     degree_weighted=False draws endpoints uniformly at random.
     """
     rng = random.Random(seed)
-    positives = _positive_set(rows)
+    positives = _positive_set(rows) | exclude
     if not rows:
         return []
     pool = _stub_pool(rows) if degree_weighted else sorted({p for r in rows for p in (r["protein1"], r["protein2"])})
@@ -57,7 +57,7 @@ def sample_negatives(rows, ratio=1, degree_weighted=True, seed=42):
         if len(negatives) >= target:
             break
         p1, p2 = rng.choice(pool), rng.choice(pool)
-        key = (min(p1, p2), max(p1, p2))
+        key = sorted_pair(p1, p2)
         if key in positives or key in negatives:
             continue
         negatives.add(key)
@@ -93,6 +93,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--positives", required=True, help="Input CSV of positive PPIs for this split")
     ap.add_argument("--output", required=True, help="Output combined CSV path")
+    ap.add_argument(
+        "--all-positives", required=True, nargs="+", help="Positive CSVs; none of their pairs is sampled as a negative"
+    )
     ap.add_argument("--split-name", required=True, help="Split label, e.g. train/val/test_balanced/test_realistic")
     ap.add_argument("--ratio", type=float, default=1.0, help="negatives = ratio * positives")
     ap.add_argument(
@@ -103,7 +106,13 @@ def main():
     args = ap.parse_args()
 
     rows = read_ppis(args.positives)
-    negs = sample_negatives(rows, ratio=args.ratio, degree_weighted=not args.uniform, seed=args.seed)
+    negs = sample_negatives(
+        rows,
+        ratio=args.ratio,
+        degree_weighted=not args.uniform,
+        seed=args.seed,
+        exclude=_positive_set([r for f in args.all_positives for r in read_ppis(f)]),
+    )
     write_combined(rows, negs, args.output)
     print(f"{args.split_name}: {len(rows)} positives → {len(negs)} negatives sampled", file=sys.stderr)
 
