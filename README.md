@@ -1,4 +1,9 @@
-![Logo](logo.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo_dark.png?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="logo.png?v=5">
+  <img alt="Logo" src="logo_dark.png?v=5">
+</picture>
+
 
 Automated leakage-aware splitting of a protein–protein interaction (PPI) or domain-domain interaction (DDI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
 
