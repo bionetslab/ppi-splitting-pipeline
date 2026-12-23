@@ -107,11 +107,10 @@ PF00015,PF04598
 
 The samplesheet works as in PPI mode, with the same split and negative sampling methods. E.g., :
 
-```
-id,ppis,split_method,negative_sampling_method,neg_ilp_lambda_degree
-all-ilp,data/ddis.csv,ilp,ilp,3
-random,data/ddis.csv,random,uniform,
-```
+| id      | ppis             | split_method | negative_sampling_method | neg_ilp_lambda_degree |
+|---------|------------------|--------------|--------------------------|-----------------------|
+| all-ilp | data/my_ddis.csv | ilp          | ilp                      | 3                     |
+| random  | data/my_ddis.csv | random       | uniform                  |                       |
 
 For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
 their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
