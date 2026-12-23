@@ -1,6 +1,6 @@
 ![Logo](logo.png)
 
-Automated leakage-aware splitting of a protein–protein interaction (PPI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
+Automated leakage-aware splitting of a protein–protein interaction (PPI) or domain-domain interaction (DDI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
 
 Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/wiki) for more information.
 
@@ -13,7 +13,7 @@ Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/w
 
 - [Nextflow](https://www.nextflow.io/) ≥ 26
 - One of: Docker, Singularity or Apptainer (`-profile docker`, `-profile singularity`, `-profile apptainer`), or Conda (`-profile conda`)
-- Internet access for the initial UniProt fetch (subsequent runs use cached Nextflow work directories)
+- Internet access for the initial fetch from UniProt (PPI mode) or from Pfam, UniProt Swiss-Prot, pfam2go and GO (DDI mode); subsequent runs use cached Nextflow work directories
 - A GPU is recommended but not required for `esm2` and `prot_t5` embedding models
 
 **Reproducibility:** `-profile conda` installs from version ranges, so a later run can pick up newer package versions.
@@ -23,7 +23,27 @@ Versions are locked per platform, and results can still differ between platforms
 
 ---
 
-## Quick Start
+## Contents
+
+- [Requirements](#requirements)
+- [Quick Start: PPI](#quick-start-ppi)
+  - [Input PPI File](#input-ppi-file)
+  - [Samplesheet preparation](#samplesheet-preparation)
+  - [Run the pipeline](#run-the-pipeline)
+- [Quick Start: DDI](#quick-start-ddi)
+  - [Input DDI File](#input-ddi-file)
+  - [Samplesheet preparation](#samplesheet-preparation-1)
+  - [Run the pipeline](#run-the-pipeline-1)
+- [GPU usage](#gpu-usage)
+- [MultiQC report](#multiqc-report)
+- [For developers](#for-developers)
+  - [Set up](#set-up)
+  - [Changing dependencies](#changing-dependencies)
+  - [Use as a subworkflow](#use-as-a-subworkflow)
+
+---
+
+## Quick Start: PPI
 
 ### Input PPI File
 
@@ -57,6 +77,50 @@ Solvers and the Gurobi license are run-wide parameters, not samplesheet columns:
 
 ### Run the pipeline
 
+```
+nextflow run main.nf --samplesheet samplesheet.csv --outdir results -profile docker
+```
+
+---
+
+## Quick Start: DDI
+
+![DDI mode overview](metro_map_ddi.svg)
+
+### Input DDI File
+
+To custom-split your DDI dataset, provide a CSV file with at least two columns (`protein1`, `protein2`) containing Pfam family accessions.
+
+```
+protein1,protein2
+PF00015,PF00035
+PF00015,PF02895
+PF00015,PF04598
+...
+```
+
+### Samplesheet preparation
+
+The samplesheet works as in PPI mode, with the same split and negative sampling methods. E.g., :
+
+| id      | ppis             | split_method | negative_sampling_method | neg_ilp_lambda_degree |
+|---------|------------------|--------------|--------------------------|-----------------------|
+| all-ilp | data/my_ddis.csv | ilp          | ilp                      | 3                     |
+| random  | data/my_ddis.csv | random       | uniform                  |                       |
+
+For DDI datasets with `ilp`, set `neg_ilp_lambda_degree` to 3. With the default 1, hub Pfam families get about twice
+their positive degree in negatives and families with one or two DDIs too few, so family degree predicts the label.
+
+### Run the pipeline
+
+```
+nextflow run main.nf --samplesheet samplesheet.csv --outdir results --ddi_mode -profile docker
+```
+
+---
+
+## GPU usage
+
 If you have a GPU, `-profile gpu` will submit the embedding step to a GPU, as specified by your nextflow config.
 
 ```
@@ -79,48 +143,9 @@ profiles {
 }
 ```
 
-### Seeds and robustness test
+---
 
-Each source of randomness has its own seed:
-
-| Parameter         | Default | Controls                                                                  |
-|-------------------|---------|---------------------------------------------------------------------------|
-| `--split_seed`    | 1234    | KaHIP partitioning, the split ILP solver, and `split_method=random`       |
-| `--sampling_seed` | 42      | Negative sampling (degree-preserving, uniform, and the ILP sampler)       |
-| `--training_seed` | 42      | Baseline RandomForest classifier                                          |
-| `--bias_seed`     | 42      | Bias diagnostics and heatmap subsampling (analysis only)                  |
-
-`--robustness_test` runs every combination of three hard-coded seeds per source
-(split: 1234, 1, 2; sampling: 42, 1, 2; training: 42, 1, 2), i.e. 3 partitions, 9 negative
-samplings and 27 classifier trainings per dataset. BLAST, METIS and the embeddings are computed
-only once. The first seed of each list is the default, so one combination reproduces a normal run.
-Bias diagnostics and QC are skipped; the MultiQC report instead shows a per-dataset table with the
-mean and standard deviation of every classifier metric, split into the contribution of each seed
-source. Outputs land in `results/<id>/robustness/split<S>/sampling<N>/training<T>/`, with the
-summary in `results/<id>/robustness/robustness_runs.tsv` and `robustness_summary_mqc.tsv`
-(a row with several negative sets gets one `<method>/` subfolder per set in both places).
-`--robustness_test` can't be combined with `--split_only` or `--bias_only`.
-
-```
-nextflow run main.nf --samplesheet samplesheet.csv --outdir results_robustness --robustness_test
-```
-
-### Re-sample negatives on fixed splits
-
-`--precomputed_split` keeps the positives of existing labelled splits and re-runs only negative sampling,
-training, bias diagnostics and QC, e.g. to vary `neg_ilp_pool_factor` or `neg_ilp_lambda_jaccard` on the
-released splits. Each samplesheet row supplies `train_ppis`, `val_ppis`, `test_balanced_ppis` (their negatives
-are discarded), `blast_results`, `sequences`, `go_annotations` and `species`; `ppis` may be left blank.
-
-```
-nextflow run main.nf --samplesheet samplesheet.csv --outdir results_resampled --precomputed_split
-```
-
-With `--robustness_test`, give one row per released split, all with the same `id` and that split's `split_seed`
-(e.g. 1234, 1, 2, with `train_ppis` etc. from `results/<id>/robustness/split<S>/sampling42/`). Each row is then
-expanded over the sampling and training seeds only, so the summary again covers all 27 seed combinations.
-
-### View the report
+## MultiQC report
 
 The MultiQC report can be found at `results/multiqc/multiqc_report.html`, which you can view in a browser.
 
@@ -130,6 +155,43 @@ Datasets appear in samplesheet order. `--mqc_order` sets your own order by displ
 ```
 nextflow run main.nf --samplesheet samplesheet.csv --outdir results --mqc_order "multi-neg_ilp,fast-run"
 ```
+
+---
+
+## For developers
+
+Dependencies are managed with [pixi](https://pixi.sh): `pixi.toml` declares version ranges, and `pixi.lock` pins
+every package exactly (the release images are built from it). Developers run the pipeline in a pixi environment
+instead of with `-profile conda`/`-profile docker`.
+
+### Set up
+
+1. [Install pixi](https://pixi.sh/latest/#installation).
+2. In the repository, install an environment:
+   ```
+   pixi install            # default: everything, incl. torch for ESM2/ProtT5 (several GB)
+   pixi install -e test    # everything except torch; enough for embedding_model=none (used by CI)
+   ```
+3. Enter it (like `conda activate`) and run Nextflow without a software profile:
+   ```
+   pixi shell
+   nextflow run main.nf -profile test
+   ```
+   For a single command without entering the shell: `pixi run nextflow run main.nf -profile test`.
+
+For an IDE, point the Python interpreter at `.pixi/envs/<env>/bin/python` (e.g. `.pixi/envs/default/bin/python`).
+
+### Changing dependencies
+
+1. Edit `pixi.toml` (or `pixi add <package>`), or refresh everything within the ranges with `pixi update`.
+2. Re-export the file the conda profile reads (CI fails if it is out of date):
+   ```
+   pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline environment.yml
+   ```
+3. Commit `pixi.toml`, `pixi.lock`, and `environment.yml` together.
+
+The environments are `default` (pipeline + embeddings), `test` (pipeline without torch) and `split-only`
+(only what `--split_only` needs; used for the split-only image).
 
 ### Use as a subworkflow
 
@@ -173,7 +235,7 @@ workflow {
     def files = [
         samplesheet_index  : 0,  // report position; leave out for alphabetical order
         ppis               : file('data/HIPPIE-current.csv'),
-        sequences          : [], go_annotations: [], species: [], blast_results: [],
+        sequences          : [], go_annotations: [], species: [], blast_results: [], cooccurrence: [],
         candidate_network  : [], partition: [], node_mapping: [],
         train_ppis         : [], val_ppis: [], test_balanced_ppis: [], test_realistic_ppis: [],
     ]
@@ -184,44 +246,8 @@ workflow {
 ```
 
 - The datasets are checked just like samplesheet rows.
-- Also emitted: `out.sequences` and `out.multiqc_report`.
-- Declare `split_only`, `bias_only`, `precomputed_split` and `robustness_test` as `Boolean` in your entry script's
-  `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String `"false"`, which
-  counts as true.
-
----
-
-## For developers
-
-Dependencies are managed with [pixi](https://pixi.sh): `pixi.toml` declares version ranges, and `pixi.lock` pins
-every package exactly (the release images are built from it). Developers run the pipeline in a pixi environment
-instead of with `-profile conda`/`-profile docker`.
-
-### Set up
-
-1. [Install pixi](https://pixi.sh/latest/#installation).
-2. In the repository, install an environment:
-   ```
-   pixi install            # default: everything, incl. torch for ESM2/ProtT5 (several GB)
-   pixi install -e test    # everything except torch; enough for embedding_model=none (used by CI)
-   ```
-3. Enter it (like `conda activate`) and run Nextflow without a software profile:
-   ```
-   pixi shell
-   nextflow run main.nf -profile test
-   ```
-   For a single command without entering the shell: `pixi run nextflow run main.nf -profile test`.
-
-For an IDE, point the Python interpreter at `.pixi/envs/<env>/bin/python` (e.g. `.pixi/envs/default/bin/python`).
-
-### Changing dependencies
-
-1. Edit `pixi.toml` (or `pixi add <package>`), or refresh everything within the ranges with `pixi update`.
-2. Re-export the file the conda profile reads (CI fails if it is out of date):
-   ```
-   pixi workspace export conda-environment -p linux-64 -n ppi-splitting-pipeline environment.yml
-   ```
-3. Commit `pixi.toml`, `pixi.lock`, and `environment.yml` together.
-
-The environments are `default` (pipeline + embeddings), `test` (pipeline without torch) and `split-only`
-(only what `--split_only` needs; used for the split-only image).
+- Also emitted: `out.sequences`, `out.multiqc_report` and, in DDI mode, `out.labelled_inst` (the same CSVs at
+  domain-instance level).
+- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test` and `ddi_mode` as `Boolean` in your entry
+  script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
+  `"false"`, which counts as true.
