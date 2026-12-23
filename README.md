@@ -1,11 +1,20 @@
-![Logo](logo.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo_dark.png?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="logo.png?v=5">
+  <img alt="Logo" src="logo_dark.png?v=5">
+</picture>
+
 
 Automated leakage-aware splitting of a protein–protein interaction (PPI) or domain-domain interaction (DDI) dataset into train, validation, and test sets, with redundancy removal, negative sampling, embedding-based classification, and bias analysis.
 
 Have a look at the [Wiki](https://github.com/bionetslab/ppi-splitting-pipeline/wiki) for more information.
 
 
-![Pipeline overview](metro_map.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="metro_maps/metro_map_ppi_dark.svg?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="metro_maps/metro_map_ppi_light.svg?v=5">
+  <img alt="PPI Pipeline Overview" src="metro_maps/metro_map_ppi_dark.svg?v=5">
+</picture>
 
 ---
 
@@ -85,7 +94,11 @@ nextflow run main.nf --samplesheet samplesheet.csv --outdir results -profile doc
 
 ## Quick Start: DDI
 
-![DDI mode overview](metro_map_ddi.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="metro_maps/metro_map_ddi_dark.svg?v=5">
+  <source media="(prefers-color-scheme: light)" srcset="metro_maps/metro_map_ddi_light.svg?v=5">
+  <img alt="DDI Pipeline Overview" src="metro_maps/metro_map_ddi_dark.svg?v=5">
+</picture>
 
 ### Input DDI File
 
@@ -248,6 +261,6 @@ workflow {
 - The datasets are checked just like samplesheet rows.
 - Also emitted: `out.sequences`, `out.multiqc_report` and, in DDI mode, `out.labelled_inst` (the same CSVs at
   domain-instance level).
-- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test` and `ddi_mode` as `Boolean` in your entry
-  script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
+- Declare `split_only`, `bias_only`, `precomputed_split`, `robustness_test`, `no_self_pairs` and `ddi_mode` as `Boolean`
+  in your entry script's `params {}` block (see the top of `main.nf`). Otherwise `--split_only false` arrives as the String
   `"false"`, which counts as true.
